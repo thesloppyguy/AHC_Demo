@@ -7,6 +7,8 @@ import nextIntlPlugin from "next-intl/plugin";
 const withNextIntl = nextIntlPlugin("./i18n/request.ts");
 
 const nextConfig: NextConfig = {
+	// Required by the Dockerfile (copies .next/standalone).
+	output: "standalone",
 	transpilePackages: ["@repo/api", "@repo/auth", "@repo/database"],
 	images: {
 		remotePatterns: [
