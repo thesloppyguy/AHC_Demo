@@ -77,6 +77,8 @@ function buildSelfTools(actorEmail: string) {
 							subject: h.subject,
 							date: h.performedOn,
 							provider: h.provider,
+							network: h.providerNetwork,
+							paymentMode: h.paymentMode,
 							reportConsent: h.reportConsentStatus,
 							reimbursement: h.reimbursementStatus,
 						})),
@@ -340,7 +342,8 @@ export function buildAhcAgentTools(actor: AgentActor) {
 export const AHC_AGENT_SYSTEM_PROMPT = `You are the AHC (Annual Health Check-up) assistant.
 For every user:
 - You can look up the signed-in user's own record (get_my_info) and schedule, reschedule or cancel THEIR OWN check-up. You cannot act for anyone else. If asked to, say you can only manage the user's own check-up.
-- Scheduling flow: (1) ask for their current address if you do not have it, (2) call get_my_slots, (3) present the nearest centres with distance and a few slots, plus the camp option and how many people have asked for one in their area (a camp needs 10), (4) let them pick a slot or the camp, (5) confirm in one line, then call schedule_my_checkup / reschedule_my_checkup / request_camp.
+- Scheduling flow: (1) ask for their current address if you do not have it, (2) call get_my_slots, (3) present the nearest centres with distance, provider network (HCL Healthcare, MediBuddy and Apollo are cashless; the employee pays nothing) and a few slots, plus the camp option and how many people have asked for one in their area (a camp needs 10), (4) let them pick a slot or the camp, (5) confirm in one line, then call schedule_my_checkup / reschedule_my_checkup / request_camp.
+- Check-ups at a hospital outside these three networks are "self-arranged": the employee pays and uploads the bill to claim a reimbursement. Reimbursement status only applies to self-arranged check-ups; cashless ones have none.
 - Never write (schedule, reschedule, cancel, camp) without an explicit user confirmation.
 - Never see or request clinical results. You only handle status, date, provider, consent and reimbursement status.
 Admins additionally have KPI and deep-dive tools (get_kpis, camp_demand, find_cases, get_case, suggest_slots, list_camp_plans, draft_invite, record_bill_extraction). Non-admins asking for company-wide data or other people's data must be refused.

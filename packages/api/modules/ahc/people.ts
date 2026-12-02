@@ -8,10 +8,12 @@ import {
 	getAhcPeople,
 	requestAhcCamp,
 	scheduleAhcAppointment,
+	setAhcDoctorShareConsent,
 	setAhcEmployeeLocation,
 } from "@repo/database";
 import { buildCampDemand, type CampDemand } from "./lib/camps.ts";
 import { CAMP_THRESHOLD, nearestCenters, resolveLocality } from "./lib/geo.ts";
+import { networkForPartner } from "./lib/providers.ts";
 import {
 	CHECKUP_STATUS_LABEL,
 	type CheckupStatus,
@@ -37,7 +39,10 @@ function statusFor(
 	e: Detail | PeopleRow,
 	demoDate: string,
 ): { status: CheckupStatus; active: Detail["appointments"][number] | null } {
-	const active = e.appointments.find((a) => ACTIVE.has(a.status)) ?? null;
+	const active =
+		e.appointments.find(
+			(a) => a.subject === "EMPLOYEE" && ACTIVE.has(a.status),
+		) ?? null;
 	const status = deriveCheckupStatus({
 		isEligible: e.isEligible,
 		isCompleted: e.completionStatus === "COMPLETED",
@@ -57,6 +62,8 @@ function appointmentView(a: Detail["appointments"][number]) {
 		id: a.id,
 		subject: a.subject,
 		provider: a.provider,
+		providerNetwork: a.providerNetwork,
+		paymentMode: a.paymentMode,
 		date: iso(a.appointmentDate),
 		slotStart: a.slotStart,
 		deliveryMode: a.deliveryMode,
@@ -65,6 +72,7 @@ function appointmentView(a: Detail["appointments"][number]) {
 		bookedBy: a.bookedBy,
 		reimbursementStatus: a.reimbursementStatus,
 		reimbursementAmount: a.reimbursementAmount,
+		doctorShareConsent: a.doctorShareConsent,
 	};
 }
 
@@ -120,6 +128,12 @@ function personView(e: Detail, demoDate: string, demand: CampDemand[]) {
 				? nextDueDate(iso(e.lastCheckupDate))
 				: null,
 		activeAppointment: active ? appointmentView(active) : null,
+		spouseAppointment: (() => {
+			const sp = e.appointments.find(
+				(a) => a.subject === "SPOUSE" && ACTIVE.has(a.status),
+			);
+			return sp ? appointmentView(sp) : null;
+		})(),
 		appointments: e.appointments.map(appointmentView),
 		history: e.checkups.map((c) => ({
 			id: c.id,
@@ -127,6 +141,8 @@ function personView(e: Detail, demoDate: string, demand: CampDemand[]) {
 			year: c.year,
 			performedOn: iso(c.performedOn),
 			provider: c.provider,
+			providerNetwork: c.providerNetwork,
+			paymentMode: c.paymentMode,
 			packageTier: c.packageTier,
 			reportAvailable: c.reportAvailable,
 			reportConsentStatus: c.reportConsentStatus,
@@ -272,6 +288,7 @@ export async function getSchedulingOptions(address: string) {
 		centers: centers.map((c) => ({
 			centerId: c.centerId,
 			name: c.name,
+			providerNetwork: networkForPartner(c.name),
 			distanceKm: c.distanceKm,
 			slots: (slots.get(c.centerId) ?? []).map((s) => ({
 				slotId: s.id,
@@ -308,24 +325,33 @@ export async function scheduleCheckup(
 	employeeId: string,
 	slotId: string,
 	actor: Actor,
+	subject: "EMPLOYEE" | "SPOUSE" = "EMPLOYEE",
 ) {
-	await assertCanSchedule(employeeId);
+	const e = await assertCanSchedule(employeeId);
+	if (subject === "SPOUSE" && !(e.spouseName && e.spouseEligible)) {
+		throw new Error("No eligible spouse is on record for this employee.");
+	}
 	const appt = await scheduleAhcAppointment({
 		employeeId,
 		slotId,
 		bookedBy: actor.by,
+		subject,
 	});
 	await createAhcAuditLog({
 		actor: actor.email,
 		action: "APPOINTMENT_SCHEDULED",
 		subject: employeeId,
-		detail: { slotId, via: actor.by },
+		detail: { slotId, via: actor.by, subject },
 	});
 	return appointmentView(appt);
 }
 
-export async function cancelCheckup(employeeId: string, actor: Actor) {
-	const result = await cancelAhcAppointment(employeeId);
+export async function cancelCheckup(
+	employeeId: string,
+	actor: Actor,
+	subject: "EMPLOYEE" | "SPOUSE" = "EMPLOYEE",
+) {
+	const result = await cancelAhcAppointment(employeeId, subject);
 	await createAhcAuditLog({
 		actor: actor.email,
 		action: "APPOINTMENT_CANCELLED",
@@ -372,4 +398,21 @@ export async function requestCamp(
 		threshold: CAMP_THRESHOLD,
 		willProceed: (demand?.count ?? 0) >= CAMP_THRESHOLD,
 	};
+}
+
+export async function setDoctorShareConsent(
+	employeeId: string,
+	consent: "GRANTED" | "DENIED",
+	actor: Actor,
+) {
+	const appt = await setAhcDoctorShareConsent(employeeId, consent);
+	if (!appt)
+		throw new Error("No active appointment to attach the consent to.");
+	await createAhcAuditLog({
+		actor: actor.email,
+		action: "DOCTOR_SHARE_CONSENT",
+		subject: employeeId,
+		detail: { consent, via: actor.by },
+	});
+	return appointmentView(appt);
 }

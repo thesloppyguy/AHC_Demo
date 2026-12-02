@@ -36,7 +36,9 @@ import { packageLabel, ReimbursementBadge, StatusBadge } from "./ahc-ui";
 import { HistoryTable } from "./HistoryTable";
 import { ScheduleDialog } from "./ScheduleDialog";
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 10;
+
+type Subject = "EMPLOYEE" | "SPOUSE";
 
 function CampSuggestions() {
 	const { data } = useQuery(orpc.ahc.admin.camps.queryOptions());
@@ -72,7 +74,6 @@ function PersonSheet({
 	employeeId: string | null;
 	onClose: () => void;
 }) {
-	const [scheduling, setScheduling] = useState(false);
 	const queryClient = useQueryClient();
 	const { data: p } = useQuery({
 		...orpc.ahc.admin.person.queryOptions({
@@ -80,8 +81,60 @@ function PersonSheet({
 		}),
 		enabled: Boolean(employeeId),
 	});
+	const [scheduling, setScheduling] = useState<Subject | null>(null);
 	const cancel = useMutation(orpc.ahc.admin.cancel.mutationOptions());
-	const appt = p?.activeAppointment;
+
+	const cancelFor = async (subject: Subject) => {
+		if (!p) return;
+		try {
+			await cancel.mutateAsync({ employeeId: p.employeeId, subject });
+			toast.success(
+				subject === "SPOUSE"
+					? "Spouse check-up cancelled"
+					: "Check-up cancelled",
+			);
+			queryClient.invalidateQueries();
+		} catch (e) {
+			toast.error(e instanceof Error ? e.message : "Could not cancel");
+		}
+	};
+
+	// One row per person covered: the employee and, if on record, the spouse.
+	const cycleRows = p
+		? [
+				{
+					subject: "EMPLOYEE" as const,
+					title: `${p.fullName} (employee)`,
+					status: p.status,
+					appointment: p.activeAppointment,
+					canSchedule: p.isEligible && p.status !== "COMPLETED",
+					note:
+						p.status === "COMPLETED"
+							? "Check-up complete for this cycle."
+							: p.isEligible
+								? null
+								: "Not eligible this cycle.",
+				},
+				...(p.spouse
+					? [
+							{
+								subject: "SPOUSE" as const,
+								title: `${p.spouse.name} (spouse)`,
+								status: p.spouseAppointment
+									? "SCHEDULED"
+									: p.spouse.eligible
+										? "PENDING"
+										: "NOT_ELIGIBLE",
+								appointment: p.spouseAppointment,
+								canSchedule: p.spouse.eligible,
+								note: p.spouse.eligible
+									? null
+									: "Not eligible this cycle.",
+							},
+						]
+					: []),
+			]
+		: [];
 
 	return (
 		<Sheet open={Boolean(employeeId)} onOpenChange={(o) => !o && onClose()}>
@@ -160,47 +213,79 @@ function PersonSheet({
 						</div>
 
 						<div className="rounded-xl border p-3">
-							<div className="mb-2 font-medium">
+							<div className="mb-3 font-medium">
 								Current cycle
 							</div>
-							{appt ? (
-								<p>
-									{appt.date} · {appt.slotStart} ·{" "}
-									{appt.provider} (
-									{appt.deliveryMode.replace(/_/g, " ")})
-								</p>
-							) : (
-								<p className="text-foreground/70">
-									No active appointment.
-								</p>
-							)}
-							{p.isEligible && p.status !== "COMPLETED" && (
-								<div className="mt-3 flex gap-2">
-									<Button
-										size="sm"
-										onClick={() => setScheduling(true)}
-									>
-										{appt
-											? "Reschedule"
-											: "Schedule check-up"}
-									</Button>
-									{appt && (
-										<Button
-											size="sm"
-											variant="outline"
-											onClick={async () => {
-												await cancel.mutateAsync({
-													employeeId: p.employeeId,
-												});
-												toast.success("Cancelled");
-												queryClient.invalidateQueries();
-											}}
+							<div className="space-y-3">
+								{cycleRows.map((row) => {
+									const booked = Boolean(row.appointment);
+									return (
+										<div
+											key={row.subject}
+											className="space-y-2 rounded-lg border p-3"
 										>
-											Cancel
-										</Button>
-									)}
-								</div>
-							)}
+											<div className="flex items-center justify-between gap-2">
+												<span className="font-medium">
+													{row.title}
+												</span>
+												<StatusBadge
+													status={row.status}
+												/>
+											</div>
+											{row.appointment ? (
+												<p>
+													{row.appointment.date} ·{" "}
+													{row.appointment.slotStart}{" "}
+													· {row.appointment.provider}{" "}
+													(
+													{row.appointment.deliveryMode.replace(
+														/_/g,
+														" ",
+													)}
+													)
+												</p>
+											) : (
+												<p className="text-foreground/70">
+													{row.note ??
+														"No active appointment."}
+												</p>
+											)}
+											{row.canSchedule && (
+												<div className="flex gap-2">
+													<Button
+														size="sm"
+														onClick={() =>
+															setScheduling(
+																row.subject,
+															)
+														}
+													>
+														{booked
+															? "Reschedule"
+															: "Schedule check-up"}
+													</Button>
+													{booked && (
+														<Button
+															size="sm"
+															variant="outline"
+															disabled={
+																cancel.isPending
+															}
+															onClick={() =>
+																cancelFor(
+																	row.subject,
+																)
+															}
+														>
+															Cancel
+														</Button>
+													)}
+												</div>
+											)}
+										</div>
+									);
+								})}
+							</div>
 						</div>
 
 						<div>
@@ -211,10 +296,13 @@ function PersonSheet({
 						</div>
 
 						<ScheduleDialog
-							open={scheduling}
-							onOpenChange={setScheduling}
+							open={scheduling !== null}
+							onOpenChange={(o) => {
+								if (!o) setScheduling(null);
+							}}
 							mode="admin"
 							employeeId={p.employeeId}
+							subject={scheduling ?? "EMPLOYEE"}
 							defaultAddress={p.address}
 						/>
 					</div>
@@ -243,11 +331,11 @@ export function CompanyWide() {
 
 	return (
 		<div className="space-y-4">
-			<CampSuggestions />
+			{/* <CampSuggestions /> */}
 
 			<div className="flex flex-wrap gap-2">
 				<Input
-					className="max-w-xs"
+					className="flex-1"
 					placeholder="Search name, ID, city, IC"
 					value={search}
 					onChange={(e) => {

@@ -69,6 +69,7 @@
 		"./dialog": "./src/shadcn/dialog.tsx",
 		"./dropdown-menu": "./src/shadcn/dropdown-menu.tsx",
 		"./navigation-menu": "./src/shadcn/navigation-menu.tsx",
+		"./file-upload": "./src/shadcn/file-upload.tsx",
 		"./form": "./src/shadcn/form.tsx",
 		"./input": "./src/shadcn/input.tsx",
 		"./label": "./src/shadcn/label.tsx",

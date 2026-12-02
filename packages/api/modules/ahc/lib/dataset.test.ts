@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { parseCsv } from "./csv.ts";
 import { buildAhcDataset } from "./dataset.ts";
-import { computeKpis, rollupByIc } from "./metrics.ts";
+import {
+	computeKpis,
+	computeTimeToRecord,
+	dailySeries,
+	rollupBy,
+	rollupByIc,
+} from "./metrics.ts";
 
 const load = (name: string) =>
 	parseCsv(readFileSync(join(process.cwd(), "data", name), "utf8"));
@@ -78,4 +84,83 @@ test("KPIs from the seeded dataset", () => {
 		rollup.reduce((s, r) => s + r.eligible, 0),
 		81,
 	);
+});
+
+test("generated timeline: records lag the check-up, nudges never precede invites", () => {
+	const completed = dataset.employees.filter((e) => e.isCompleted);
+	assert.ok(completed.length > 0);
+	for (const e of completed) {
+		assert.ok(e.completionPerformedOn && e.completionRecordedOn);
+		assert.ok(
+			(e.completionRecordedOn as string) >=
+				(e.completionPerformedOn as string),
+		);
+		assert.ok((e.completionRecordedOn as string) <= "2026-12-02");
+	}
+	for (const m of dataset.agentMessages) assert.ok(m.sentOn <= "2026-12-02");
+	assert.ok(dataset.bills.some((b) => b.confidence < 0.8));
+});
+
+test("time to record, daily series and grouped rollup", () => {
+	const ttr = computeTimeToRecord([
+		{ performedOn: "2026-11-01", recordedOn: "2026-11-02" },
+		{ performedOn: "2026-11-01", recordedOn: "2026-11-05" },
+		{ performedOn: null, recordedOn: "2026-11-05" },
+	]);
+	assert.equal(ttr.records, 2);
+	assert.equal(ttr.averageDays, 2.5);
+	assert.equal(ttr.withinTwoDaysRate, 0.5);
+
+	const series = dailySeries(
+		["2026-11-02", "2026-11-02", "2026-11-04"],
+		"2026-11-01",
+		"2026-11-04",
+	);
+	assert.deepEqual(
+		series.map((s) => s.cumulative),
+		[0, 2, 2, 3],
+	);
+
+	const rows = dataset.employees.map((e) => ({
+		employeeId: e.employeeId,
+		ic: e.ic,
+		businessUnit: e.businessUnit,
+		isEligible: e.isEligible,
+		isStatutory40Plus: e.isStatutory40Plus,
+		isBooked: e.isBooked,
+		isCompleted: e.isCompleted,
+		completedWithoutHumanTouch: e.isCompleted && !e.completionHumanTouch,
+		invited: e.invited,
+		escalations: e.escalations,
+	}));
+	const byBu = rollupBy(rows, (r) => r.businessUnit);
+	assert.equal(
+		byBu.reduce((n, g) => n + g.eligible, 0),
+		dataset.employees.filter((e) => e.isEligible).length,
+	);
+});
+
+test("claims: the demo employee has one waiting on a reply; cashless never needs action", () => {
+	const all = buildAhcDataset({
+		eligibilityRows: [
+			...load("employee_and_spouse_health_check_eligibility_100.csv"),
+			...load("current_user_eligibility.csv"),
+		],
+		staffRows: load("synthetic_staff_data_1000.csv"),
+		slotRows: load("medical_center_slots.csv"),
+	});
+	const waiting = all.checkups.filter(
+		(c) => c.reimbursementStatus === "ACTION_REQUIRED",
+	);
+	assert.ok(waiting.length > 0);
+	for (const c of waiting) {
+		assert.equal(c.paymentMode, "REIMBURSEMENT");
+		assert.ok(c.actionRequest);
+	}
+	assert.ok(
+		waiting.some((c) => c.employeeId === "EMP-1101"),
+		"EMP-1101 should have a claim waiting on them",
+	);
+	const ids = new Set(all.checkups.map((c) => c.id));
+	assert.equal(ids.size, all.checkups.length, "check-up ids are unique");
 });

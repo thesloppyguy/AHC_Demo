@@ -5,7 +5,7 @@
  * KPI definitions follow the Transformation Pack (PDF p.2-4):
  *  - completion rate      = completed / eligible
  *  - statutory 40+ coverage = completed / eligible 40+
- *  - touchless rate       = completed without human touch / eligible
+ *  - touchless rate       = completed without human touch / completed
  */
 
 import type { EscalationLevel } from "./rules.ts";
@@ -13,6 +13,8 @@ import type { EscalationLevel } from "./rules.ts";
 export type CaseRow = {
 	employeeId: string;
 	ic: string;
+	businessUnit?: string;
+	location?: string;
 	isEligible: boolean;
 	isStatutory40Plus: boolean;
 	isBooked: boolean;
@@ -73,27 +75,32 @@ export function computeKpis(rows: CaseRow[]): Kpis {
 	};
 }
 
-export type IcRollup = {
-	ic: string;
+export type GroupRollup = {
+	name: string;
 	eligible: number;
 	completed: number;
 	completionRate: number;
 	statutory40Open: number;
 };
 
-export function rollupByIc(rows: CaseRow[]): IcRollup[] {
+/** Completion by any grouping (IC, business unit, location). Lowest rate first. */
+export function rollupBy(
+	rows: CaseRow[],
+	pick: (r: CaseRow) => string | undefined,
+): GroupRollup[] {
 	const groups = new Map<string, CaseRow[]>();
 	for (const r of rows) {
 		if (!r.isEligible) continue;
-		const list = groups.get(r.ic) ?? [];
+		const key = pick(r) ?? "Unassigned";
+		const list = groups.get(key) ?? [];
 		list.push(r);
-		groups.set(r.ic, list);
+		groups.set(key, list);
 	}
 	return [...groups.entries()]
-		.map(([ic, list]) => {
+		.map(([name, list]) => {
 			const completed = list.filter((r) => r.isCompleted).length;
 			return {
-				ic,
+				name,
 				eligible: list.length,
 				completed,
 				completionRate: ratio(completed, list.length),
@@ -103,6 +110,65 @@ export function rollupByIc(rows: CaseRow[]): IcRollup[] {
 			};
 		})
 		.sort((a, b) => a.completionRate - b.completionRate);
+}
+
+export type IcRollup = GroupRollup & { ic: string };
+
+export function rollupByIc(rows: CaseRow[]): IcRollup[] {
+	return rollupBy(rows, (r) => r.ic).map((g) => ({ ...g, ic: g.name }));
+}
+
+export type TimeToRecord = {
+	records: number;
+	averageDays: number;
+	withinTwoDaysRate: number;
+};
+
+/** Days from the check-up to the MyHealth record. Target: 2 days or less. */
+export function computeTimeToRecord(
+	events: { performedOn: string | null; recordedOn: string }[],
+): TimeToRecord {
+	const lags = events
+		.filter((e) => e.performedOn)
+		.map(
+			(e) =>
+				(Date.parse(e.recordedOn) -
+					Date.parse(e.performedOn as string)) /
+				86_400_000,
+		);
+	if (lags.length === 0)
+		return { records: 0, averageDays: 0, withinTwoDaysRate: 0 };
+	const sum = lags.reduce((a, b) => a + b, 0);
+	return {
+		records: lags.length,
+		averageDays: Math.round((sum / lags.length) * 10) / 10,
+		withinTwoDaysRate: ratio(
+			lags.filter((l) => l <= 2).length,
+			lags.length,
+		),
+	};
+}
+
+/** Counts per ISO day over [from, to], with a running total. Zero days included. */
+export function dailySeries(
+	dates: string[],
+	from: string,
+	to: string,
+): { date: string; count: number; cumulative: number }[] {
+	const counts = new Map<string, number>();
+	for (const d of dates) counts.set(d, (counts.get(d) ?? 0) + 1);
+	const out: { date: string; count: number; cumulative: number }[] = [];
+	let running = 0;
+	const cursor = new Date(`${from}T00:00:00Z`);
+	const end = new Date(`${to}T00:00:00Z`);
+	while (cursor <= end) {
+		const day = cursor.toISOString().slice(0, 10);
+		const count = counts.get(day) ?? 0;
+		running += count;
+		out.push({ date: day, count, cumulative: running });
+		cursor.setUTCDate(cursor.getUTCDate() + 1);
+	}
+	return out;
 }
 
 /** Before/after effort model from the transformation pack (labelled Assumption). */

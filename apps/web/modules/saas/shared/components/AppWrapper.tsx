@@ -4,8 +4,9 @@ import { config } from "@repo/config";
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/utils";
 import {
-	AhcCopilotPanel,
 	AhcCopilotProvider,
+	AhcCopilotRail,
+	AhcCopilotSheet,
 	useAhcCopilot,
 } from "@saas/ahc/components/AhcCopilot";
 import {
@@ -70,8 +71,9 @@ function AppShell({ children }: PropsWithChildren) {
 						{children}
 					</div>
 				</main>
+				<AhcCopilotRail />
 			</div>
-			<AhcCopilotPanel />
+			<AhcCopilotSheet />
 		</div>
 	);
 }

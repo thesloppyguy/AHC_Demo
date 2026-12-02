@@ -2,6 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { Button } from "@repo/ui/button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@repo/ui/sheet";
 import { Textarea } from "@repo/ui/textarea";
 import { cn } from "@repo/ui/utils";
 import { DefaultChatTransport } from "ai";
@@ -13,33 +14,84 @@ import {
 	useContext,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
+
+const WIDTH_KEY = "ahc_copilot_width";
+const DEFAULT_WIDTH = 400;
+export const MIN_WIDTH = 320;
+export const MAX_WIDTH = 640;
+
+const clampWidth = (n: number) =>
+	Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(n)));
+
+function useIsMobile() {
+	const [isMobile, setIsMobile] = useState(false);
+	useEffect(() => {
+		const media = window.matchMedia("(max-width: 767px)");
+		const update = () => setIsMobile(media.matches);
+		update();
+		media.addEventListener("change", update);
+		return () => media.removeEventListener("change", update);
+	}, []);
+	return isMobile;
+}
 
 type AhcCopilotContextValue = {
 	open: boolean;
 	setOpen: (open: boolean) => void;
+	width: number;
+	setWidth: (width: number) => void;
 	/** Opens the panel and sends this prompt to the AHC agent. */
 	ask: (prompt: string) => void;
-	pendingPrompt: string | null;
-	consumePrompt: () => void;
+	send: (text: string) => void;
+	messages: ReturnType<typeof useChat>["messages"];
+	busy: boolean;
 };
 
 const AhcCopilotContext = createContext<AhcCopilotContextValue | null>(null);
 
 export function AhcCopilotProvider({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
-	const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+	const [width, setWidthState] = useState(DEFAULT_WIDTH);
+	// Chat lives here so the conversation survives closing the panel.
+	const { messages, sendMessage, status } = useChat({
+		transport: new DefaultChatTransport({ api: "/api/ahc-agent" }),
+	});
+	const busy = status === "submitted" || status === "streaming";
 
-	const ask = useCallback((prompt: string) => {
-		setOpen(true);
-		setPendingPrompt(prompt);
+	useEffect(() => {
+		const n = Number(localStorage.getItem(WIDTH_KEY));
+		if (Number.isFinite(n) && n > 0) setWidthState(clampWidth(n));
 	}, []);
-	const consumePrompt = useCallback(() => setPendingPrompt(null), []);
+
+	const setWidth = useCallback((next: number) => {
+		const w = clampWidth(next);
+		setWidthState(w);
+		localStorage.setItem(WIDTH_KEY, String(w));
+	}, []);
+
+	const send = useCallback(
+		(text: string) => {
+			const trimmed = text.trim();
+			if (!trimmed || busy) return;
+			sendMessage({ text: trimmed });
+		},
+		[busy, sendMessage],
+	);
+
+	const ask = useCallback(
+		(prompt: string) => {
+			setOpen(true);
+			send(prompt);
+		},
+		[send],
+	);
 
 	const value = useMemo(
-		() => ({ open, setOpen, ask, pendingPrompt, consumePrompt }),
-		[open, ask, pendingPrompt, consumePrompt],
+		() => ({ open, setOpen, width, setWidth, ask, send, messages, busy }),
+		[open, width, setWidth, ask, send, messages, busy],
 	);
 
 	return (
@@ -63,41 +115,18 @@ const SUGGESTIONS = [
 	"Show camp plans awaiting Medical Officer approval",
 ];
 
-/** Right-hand agent panel. Streams from /api/ahc-agent (Claude + AHC tools). */
-export function AhcCopilotPanel() {
-	const { open, setOpen, pendingPrompt, consumePrompt } = useAhcCopilot();
+function PanelBody() {
+	const { setOpen, send, messages, busy } = useAhcCopilot();
 	const [input, setInput] = useState("");
-	const { messages, sendMessage, status } = useChat({
-		transport: new DefaultChatTransport({ api: "/api/ahc-agent" }),
-	});
-	const busy = status === "submitted" || status === "streaming";
-
-	const send = useCallback(
-		(text: string) => {
-			const trimmed = text.trim();
-			if (!trimmed || busy) return;
-			sendMessage({ text: trimmed });
-			setInput("");
-		},
-		[busy, sendMessage],
-	);
-
-	useEffect(() => {
-		if (open && pendingPrompt) {
-			send(pendingPrompt);
-			consumePrompt();
-		}
-	}, [open, pendingPrompt, send, consumePrompt]);
+	const submit = (text: string) => {
+		if (!text.trim() || busy) return;
+		send(text);
+		setInput("");
+	};
 
 	return (
-		<aside
-			aria-label="AHC agent"
-			className={cn(
-				"fixed inset-y-0 right-0 z-40 flex w-[380px] max-w-full flex-col border-l border-border bg-card shadow-xl transition-transform duration-200",
-				open ? "translate-x-0" : "translate-x-full",
-			)}
-		>
-			<header className="flex h-14 items-center justify-between border-b border-border px-4">
+		<div className="flex h-full min-h-0 flex-col overflow-hidden">
+			<header className="flex h-14 shrink-0 items-center justify-between border-b border-border/70 px-4">
 				<div className="flex items-center gap-2 font-medium">
 					<BotMessageSquareIcon className="size-4" />
 					AHC Completion Agent
@@ -128,7 +157,7 @@ export function AhcCopilotPanel() {
 								variant="outline"
 								size="sm"
 								className="w-full justify-start"
-								onClick={() => send(s)}
+								onClick={() => submit(s)}
 							>
 								{s}
 							</Button>
@@ -174,7 +203,7 @@ export function AhcCopilotPanel() {
 				className="flex gap-2 border-t border-border p-3"
 				onSubmit={(e) => {
 					e.preventDefault();
-					send(input);
+					submit(input);
 				}}
 			>
 				<Textarea
@@ -186,7 +215,7 @@ export function AhcCopilotPanel() {
 					onKeyDown={(e) => {
 						if (e.key === "Enter" && !e.shiftKey) {
 							e.preventDefault();
-							send(input);
+							submit(input);
 						}
 					}}
 				/>
@@ -199,6 +228,85 @@ export function AhcCopilotPanel() {
 					<SendIcon className="size-4" />
 				</Button>
 			</form>
+		</div>
+	);
+}
+
+function ResizeHandle() {
+	const { setWidth } = useAhcCopilot();
+	const dragging = useRef(false);
+
+	useEffect(() => {
+		const onMove = (e: MouseEvent) => {
+			if (dragging.current) setWidth(window.innerWidth - e.clientX);
+		};
+		const onUp = () => {
+			dragging.current = false;
+			document.body.style.cursor = "";
+			document.body.style.userSelect = "";
+		};
+		window.addEventListener("mousemove", onMove);
+		window.addEventListener("mouseup", onUp);
+		return () => {
+			window.removeEventListener("mousemove", onMove);
+			window.removeEventListener("mouseup", onUp);
+		};
+	}, [setWidth]);
+
+	return (
+		// biome-ignore lint/a11y/useSemanticElements: custom vertical resize handle
+		// biome-ignore lint/a11y/useFocusableInteractive: mouse-drag resize only
+		<div
+			role="separator"
+			aria-orientation="vertical"
+			aria-valuenow={0}
+			aria-label="Resize agent panel"
+			className="group absolute inset-y-0 left-0 z-10 w-1.5 -translate-x-1/2 cursor-col-resize"
+			onMouseDown={(e) => {
+				e.preventDefault();
+				dragging.current = true;
+				document.body.style.cursor = "col-resize";
+				document.body.style.userSelect = "none";
+			}}
+		>
+			<div className="mx-auto h-full w-px bg-transparent transition-colors group-hover:bg-primary/40 group-active:bg-primary/60" />
+		</div>
+	);
+}
+
+/** Desktop right rail (sits beside <main>, resizable). */
+export function AhcCopilotRail() {
+	const { open, width } = useAhcCopilot();
+	const isMobile = useIsMobile();
+	if (isMobile || !open) return null;
+	return (
+		<aside
+			aria-label="AHC agent"
+			className="relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden rounded-3xl border border-border/50 bg-card shadow-sm"
+			style={{ width }}
+		>
+			<ResizeHandle />
+			<PanelBody />
 		</aside>
+	);
+}
+
+/** Mobile drawer. */
+export function AhcCopilotSheet() {
+	const { open, setOpen } = useAhcCopilot();
+	const isMobile = useIsMobile();
+	if (!isMobile) return null;
+	return (
+		<Sheet open={open} onOpenChange={setOpen}>
+			<SheetContent
+				side="right"
+				className="w-[min(100vw,24rem)] gap-0 p-0 sm:max-w-none [&>button]:hidden"
+			>
+				<SheetHeader className="sr-only">
+					<SheetTitle>AHC agent</SheetTitle>
+				</SheetHeader>
+				<PanelBody />
+			</SheetContent>
+		</Sheet>
 	);
 }

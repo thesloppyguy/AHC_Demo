@@ -11,8 +11,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseCsv } from "../../api/modules/ahc/lib/csv.ts";
 import { buildAhcDataset } from "../../api/modules/ahc/lib/dataset.ts";
-import { escalationOwner } from "../../api/modules/ahc/lib/rules.ts";
-import { PrismaClient } from "../prisma/generated/client/index.js";
+import {
+	addDays,
+	ESCALATION_LADDER,
+	escalationOwner,
+} from "../../api/modules/ahc/lib/rules.ts";
+import { type Prisma, PrismaClient } from "../prisma/generated/client/index.js";
 
 const args = new Set(process.argv.slice(2));
 const dataDir = join(process.cwd(), "data");
@@ -57,12 +61,128 @@ if (!args.has("--confirm")) {
 }
 
 const db = new PrismaClient();
-const now = new Date();
+
+const DECIDED = ["APPROVED", "PAID", "REJECTED"];
+const CLAIM_STATES = ["SUBMITTED", "ACTION_REQUIRED", ...DECIDED];
+const REVIEWER = "hr.ssc@corp-demo.com";
+
+/** Bills, reports and the review timeline for the generated check-ups (dummy documents). */
+async function seedClaims() {
+	const names = new Map(
+		dataset.employees.map((e) => [e.employeeId, e.fullName]),
+	);
+	const text = (t: string) => new Uint8Array(Buffer.from(t, "utf8"));
+	const files: Prisma.AhcClaimFileCreateManyInput[] = [];
+	const notes: Prisma.AhcClaimNoteCreateManyInput[] = [];
+	const bills: Prisma.AhcBillDocumentCreateManyInput[] = [];
+	const at = (iso: string, plusDays: number) =>
+		new Date(addDays(iso, plusDays));
+
+	for (const c of dataset.checkups) {
+		const patient =
+			c.subject === "SPOUSE"
+				? (dataset.employees.find((e) => e.employeeId === c.employeeId)
+						?.spouseName ?? "Spouse")
+				: (names.get(c.employeeId) ?? "Employee");
+
+		if (c.reportAvailable && c.reportConsentStatus === "GRANTED") {
+			const body = `Health check-up report (demo)
+Patient: ${patient}
+Date: ${c.performedOn}
+Provider: ${c.provider}
+This is a dummy document. It holds no real clinical values.
+`;
+			files.push({
+				checkupId: c.id,
+				kind: "REPORT",
+				name: `report-${c.performedOn}.txt`,
+				mimeType: "text/plain",
+				size: body.length,
+				data: text(body),
+				uploadedBy: c.provider,
+				createdAt: at(c.performedOn, 1),
+			});
+		}
+
+		if (
+			c.paymentMode !== "REIMBURSEMENT" ||
+			!CLAIM_STATES.includes(c.reimbursementStatus)
+		) {
+			continue;
+		}
+		const amount = c.reimbursementAmount ?? 0;
+		const body = `${c.provider}
+Health Check Receipt (demo)
+Patient: ${patient}
+Date: ${c.performedOn}
+Package: ${c.packageTier.replace(/_/g, " ")}
+Total INR ${amount.toLocaleString("en-IN")}
+`;
+		files.push({
+			checkupId: c.id,
+			kind: "BILL",
+			name: `bill-${c.performedOn}.txt`,
+			mimeType: "text/plain",
+			size: body.length,
+			data: text(body),
+			uploadedBy: c.employeeId,
+			createdAt: at(c.performedOn, 1),
+		});
+		bills.push({
+			employeeId: c.employeeId,
+			checkupId: c.id,
+			provider: c.provider,
+			billDate: new Date(c.performedOn),
+			patientName: patient,
+			amount,
+			confidence: 0.93,
+			status: "MATCHED",
+			rawText: body,
+		});
+		notes.push({
+			checkupId: c.id,
+			author: "system",
+			authorRole: "SYSTEM",
+			kind: "SYSTEM",
+			message:
+				"Claim submitted. The bill was read clearly and is waiting for review.",
+			createdAt: at(c.performedOn, 2),
+		});
+		if (c.actionRequest) {
+			notes.push({
+				checkupId: c.id,
+				author: REVIEWER,
+				authorRole: "ADMIN",
+				kind: "ACTION_REQUEST",
+				message: c.actionRequest,
+				createdAt: at(c.performedOn, 4),
+			});
+		}
+		if (DECIDED.includes(c.reimbursementStatus)) {
+			notes.push({
+				checkupId: c.id,
+				author: REVIEWER,
+				authorRole: "ADMIN",
+				kind: "DECISION",
+				message:
+					c.reimbursementStatus === "REJECTED"
+						? "Rejected: the bill is not covered under the AHC policy."
+						: "Approved for reimbursement.",
+				createdAt: at(c.performedOn, 5),
+			});
+		}
+	}
+	await db.ahcClaimFile.createMany({ data: files });
+	await db.ahcClaimNote.createMany({ data: notes });
+	await db.ahcBillDocument.createMany({ data: bills });
+}
 
 async function main() {
 	// Children first, so foreign keys don't block deletes.
 	await db.ahcAuditLog.deleteMany();
 	await db.ahcCampRequest.deleteMany();
+	await db.ahcClaimNote.deleteMany();
+	await db.ahcClaimFile.deleteMany();
 	await db.ahcCheckup.deleteMany();
 	await db.ahcBillDocument.deleteMany();
 	await db.ahcCampPlan.deleteMany();
@@ -137,6 +257,8 @@ async function main() {
 			employeeId: a.employeeId,
 			subject: a.subject,
 			provider: a.provider,
+			providerNetwork: a.providerNetwork,
+			paymentMode: a.paymentMode,
 			slotId: a.slotKey,
 			deliveryMode: a.deliveryMode,
 			status: a.status,
@@ -148,11 +270,12 @@ async function main() {
 			isCamp: a.isCamp,
 			reimbursementStatus: a.reimbursementStatus,
 			reimbursementAmount: a.reimbursementAmount,
+			createdAt: new Date(a.bookedOn),
 		})),
 	});
 
 	await db.ahcCheckup.createMany({
-		data: dataset.checkups.map((c) => ({
+		data: dataset.checkups.map(({ actionRequest: _a, ...c }) => ({
 			...c,
 			performedOn: new Date(c.performedOn),
 			reimbursementUpdatedOn: c.reimbursementUpdatedOn
@@ -160,6 +283,8 @@ async function main() {
 				: null,
 		})),
 	});
+
+	await seedClaims();
 
 	await db.ahcCampRequest.createMany({ data: dataset.campRequests });
 
@@ -169,7 +294,12 @@ async function main() {
 			employeeId: e.employeeId,
 			source: e.completionSource ?? "PROVIDER_FEED",
 			provider: e.completionProvider,
-			completedOn: now,
+			completedOn: new Date(
+				e.completionRecordedOn ?? dataset.cycle.demoDate,
+			),
+			performedOn: e.completionPerformedOn
+				? new Date(e.completionPerformedOn)
+				: null,
 			humanTouch: e.completionHumanTouch,
 		})),
 	});
@@ -179,7 +309,14 @@ async function main() {
 			employeeId: e.employeeId,
 			level,
 			ownerRole: escalationOwner(level),
-			triggeredOn: new Date(dataset.cycle.windowStart),
+			// Fires at window start + the level's interval (15/30/45/60 days).
+			triggeredOn: new Date(
+				addDays(
+					dataset.cycle.windowStart,
+					ESCALATION_LADDER.find((s) => s.level === level)
+						?.offsetDays ?? 0,
+				),
+			),
 		})),
 	);
 	await db.ahcEscalation.createMany({ data: escalations });

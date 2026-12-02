@@ -1,8 +1,9 @@
-export default function Page() {
-	return (
-		<div className="p-6">
-			<h1 className="font-semibold text-2xl">Simulation</h1>
-			<p className="mt-2 text-foreground/70">Coming soon.</p>
-		</div>
-	);
+import { SimulationTab } from "@saas/ahc/components/SimulationTab";
+import { getSession } from "@saas/auth/lib/server";
+import { redirect } from "next/navigation";
+
+export default async function Page() {
+	const session = await getSession();
+	if (!session) redirect("/auth/login");
+	return <SimulationTab />;
 }

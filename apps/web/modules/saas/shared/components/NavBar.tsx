@@ -1,10 +1,13 @@
 "use client";
 import { config } from "@repo/config";
 import { cn } from "@repo/ui/utils";
+import { useSession } from "@saas/auth/hooks/use-session";
 import { useAppSidebar } from "@saas/shared/components/app-sidebar-context";
 import { UserMenu } from "@saas/shared/components/UserMenu";
 import { Logo } from "@shared/components/Logo";
 import {
+	BuildingIcon,
+	ClipboardCheckIcon,
 	FlaskConicalIcon,
 	HeartPulseIcon,
 	StethoscopeIcon,
@@ -14,11 +17,24 @@ import { usePathname } from "next/navigation";
 
 export function NavBar() {
 	const pathname = usePathname();
+	const { user } = useSession();
 	const { open } = useAppSidebar();
 
 	const { useSidebarLayout } = config.ui.saas;
 
+	const isAdmin = user?.role === "admin";
+
 	const menuItems = [
+		...(isAdmin
+			? [
+					{
+						label: "Company Overview",
+						href: "/app/ahc/overview",
+						icon: BuildingIcon,
+						isActive: pathname.startsWith("/app/ahc/overview"),
+					},
+				]
+			: []),
 		{
 			label: "My Health",
 			href: "/app/ahc",
@@ -31,6 +47,16 @@ export function NavBar() {
 			icon: StethoscopeIcon,
 			isActive: pathname.startsWith("/app/ahc/checkup"),
 		},
+		...(isAdmin
+			? [
+					{
+						label: "Approvals",
+						href: "/app/ahc/approvals",
+						icon: ClipboardCheckIcon,
+						isActive: pathname.startsWith("/app/ahc/approvals"),
+					},
+				]
+			: []),
 		{
 			label: "Simulation",
 			href: "/app/ahc/simulation",

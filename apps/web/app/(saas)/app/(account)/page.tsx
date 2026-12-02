@@ -27,7 +27,7 @@ export default async function AppStartPage() {
 			redirect("/new-organization");
 		}
 
-		redirect(`/app/${organization.slug}`);
+		redirect(`/app/ahc`);
 	}
 
 	const t = await getTranslations();

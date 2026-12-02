@@ -1,16 +1,22 @@
 "use client";
 
 import { Badge } from "@repo/ui/badge";
+import { Button } from "@repo/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
 import { Skeleton } from "@repo/ui/skeleton";
 import { orpc } from "@shared/lib/orpc-query-utils";
 import { useQuery } from "@tanstack/react-query";
-import { packageLabel } from "./ahc-ui";
+import { ReceiptIcon } from "lucide-react";
+import { useState } from "react";
+import { eligibilityLabel, packageLabel } from "./ahc-ui";
+import { BillUploadDialog } from "./BillUploadDialog";
+import { ComplianceBanner } from "./ComplianceBanner";
 import { CurrentCycleCard } from "./CurrentCycleCard";
-import { HistoryTable } from "./HistoryTable";
+import { MyHistoryTable } from "./MyHistoryTable";
 
 export function MyHealthDashboard() {
 	const { data: me, isLoading } = useQuery(orpc.ahc.me.get.queryOptions());
+	const [claimOpen, setClaimOpen] = useState(false);
 
 	if (isLoading) return <Skeleton className="h-64 w-full" />;
 	if (!me) {
@@ -32,26 +38,31 @@ export function MyHealthDashboard() {
 
 	return (
 		<div className="space-y-6">
-			<div>
+			<div className="flex items-center justify-between gap-4">
 				<h1 className="font-semibold text-2xl">My Health</h1>
-				<p className="text-foreground/70 text-sm">
-					Annual Health Check-up status for {me.fullName} (
-					{me.employeeId}). As of {me.demoDate}. Demo data.
-				</p>
+				{me.isEligible && me.status !== "COMPLETED" && (
+					<Button
+						variant="outline"
+						onClick={() => setClaimOpen(true)}
+					>
+						{/* <ReceiptIcon className="size-4" /> */}
+						Claim
+					</Button>
+				)}
 			</div>
+			<BillUploadDialog open={claimOpen} onOpenChange={setClaimOpen} />
+
+			<ComplianceBanner statutory={me.isStatutory40Plus} />
 
 			<div className="grid gap-4 md:grid-cols-2">
-				<CurrentCycleCard me={me} />
-
 				<Card>
 					<CardHeader>
-						<CardTitle>Profile and eligibility</CardTitle>
+						<CardTitle>My Profile</CardTitle>
 					</CardHeader>
 					<CardContent className="text-sm">
 						<Row k="Department" v={`${me.department} · ${me.ic}`} />
 						<Row k="Location" v={me.address ?? me.city} />
 						<Row k="Age" v={me.age} />
-						<Row k="Hired" v={me.hireDate} />
 						<Row
 							k="Last check-up"
 							v={me.lastCheckupDate ?? "None on record"}
@@ -70,8 +81,8 @@ export function MyHealthDashboard() {
 							}
 						/>
 						<Row
-							k="Rule"
-							v={me.eligibilityRule.replace(/_/g, " ")}
+							k="Reason"
+							v={eligibilityLabel(me.eligibilityRule)}
 						/>
 						<Row k="Package" v={packageLabel(me.packageTier)} />
 						{me.spouse && (
@@ -82,6 +93,7 @@ export function MyHealthDashboard() {
 						)}
 					</CardContent>
 				</Card>
+				<CurrentCycleCard me={me} />
 			</div>
 
 			<Card>
@@ -89,7 +101,7 @@ export function MyHealthDashboard() {
 					<CardTitle>Previous check-ups</CardTitle>
 				</CardHeader>
 				<CardContent>
-					<HistoryTable rows={me.history} />
+					<MyHistoryTable rows={me.history} />
 				</CardContent>
 			</Card>
 		</div>

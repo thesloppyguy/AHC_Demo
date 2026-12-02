@@ -299,8 +299,14 @@ model AhcAppointment {
   appointmentDate DateTime?   @db.Date
   slotStart       String?
   isCamp          Boolean     @default(false)
-  reimbursementStatus String  @default("NOT_APPLICABLE")
+  /// HCL | MEDIBUDDY | APOLLO (cashless) | SELF (employee pays, reimbursed)
+  providerNetwork String      @default("SELF")
+  /// CASHLESS | REIMBURSEMENT
+  paymentMode     String      @default("REIMBURSEMENT")
+  reimbursementStatus String  @default("NOT_APPLICABLE") // always NOT_APPLICABLE when CASHLESS
   reimbursementAmount Float?
+  /// Consent to share the report with the employee's doctor: NOT_REQUESTED | GRANTED | DENIED
+  doctorShareConsent  String  @default("NOT_REQUESTED")
   createdAt       DateTime    @default(now())
 
   @@index([employeeId])
@@ -313,7 +319,10 @@ model AhcCompletionEvent {
   employee    AhcEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   source      String // PROVIDER_FEED | BILL_IDP | SSC_MAKER_CHECKER
   provider    String?
+  /// Date the record reached MyHealth; completedOn - performedOn = time to record.
   completedOn DateTime    @db.Date
+  /// Date the check-up itself was performed.
+  performedOn DateTime?   @db.Date
   humanTouch  Boolean     @default(false)
   confidence  Float?
   createdAt   DateTime    @default(now())
@@ -360,8 +369,11 @@ model AhcBillDocument {
   confidence  Float
   status      String // MATCHED | EXCEPTION
   rawText     String
+  checkupId   String?
+  checkup     AhcCheckup?  @relation(fields: [checkupId], references: [id], onDelete: SetNull)
   createdAt   DateTime     @default(now())
 
+  @@index([checkupId])
   @@map("ahc_bill_document")
 }
 
@@ -404,12 +416,50 @@ model AhcCheckup {
   packageTier            String
   reportAvailable        Boolean     @default(true)
   reportConsentStatus    String // NOT_REQUESTED | REQUESTED | GRANTED | DENIED
-  reimbursementStatus    String // NOT_APPLICABLE | PENDING | SUBMITTED | APPROVED | PAID | REJECTED
+  providerNetwork        String      @default("SELF") // HCL | MEDIBUDDY | APOLLO | SELF
+  paymentMode            String      @default("REIMBURSEMENT") // CASHLESS | REIMBURSEMENT
+  reimbursementStatus    String // NOT_APPLICABLE | PENDING | SUBMITTED | ACTION_REQUIRED | APPROVED | PAID | REJECTED
   reimbursementAmount    Float?
   reimbursementUpdatedOn DateTime?   @db.Date
 
+  notes AhcClaimNote[]
+  files AhcClaimFile[]
+  bills AhcBillDocument[]
+
   @@index([employeeId])
   @@map("ahc_checkup")
+}
+
+/// A document attached to a claim: the bill, or the report once the employee consents.
+model AhcClaimFile {
+  id         String     @id @default(cuid())
+  checkupId  String
+  checkup    AhcCheckup @relation(fields: [checkupId], references: [id], onDelete: Cascade)
+  kind       String // BILL | REPORT
+  name       String
+  mimeType   String
+  size       Int
+  data       Bytes
+  uploadedBy String
+  createdAt  DateTime   @default(now())
+
+  @@index([checkupId])
+  @@map("ahc_claim_file")
+}
+
+/// The conversation on a claim: reviewer comments, requests for action, replies and decisions.
+model AhcClaimNote {
+  id         String     @id @default(cuid())
+  checkupId  String
+  checkup    AhcCheckup @relation(fields: [checkupId], references: [id], onDelete: Cascade)
+  author     String
+  authorRole String // ADMIN | EMPLOYEE | SYSTEM
+  kind       String // COMMENT | ACTION_REQUEST | REPLY | DECISION | SYSTEM
+  message    String
+  createdAt  DateTime   @default(now())
+
+  @@index([checkupId, createdAt])
+  @@map("ahc_claim_note")
 }
 
 model AhcCampRequest {

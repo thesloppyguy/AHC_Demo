@@ -153,6 +153,14 @@ export function triggeredEscalations(
 	}).map((step) => step.level);
 }
 
+/** Plain-language stage names for the UI (no codes shown to users). */
+export const ESCALATION_LABEL: Record<EscalationLevel, string> = {
+	T1: "SSC reminder",
+	T2: "HRBP follow-up",
+	T3: "Talent Management",
+	T4: "Head of HR SSC",
+};
+
 export function escalationOwner(level: EscalationLevel): string {
 	const step = ESCALATION_LADDER.find((s) => s.level === level);
 	if (!step) throw new Error(`Unknown escalation level: ${level}`);

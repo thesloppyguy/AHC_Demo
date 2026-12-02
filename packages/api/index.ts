@@ -9,6 +9,7 @@ import { Scalar } from "@scalar/hono-api-reference";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger as honoLogger } from "hono/logger";
+import { handleAhcMcp } from "./modules/ahc/mcp";
 import { mergeOpenApiSchemas } from "./lib/openapi-schema";
 import { openApiHandler, rpcHandler } from "./orpc/handler";
 import { router } from "./orpc/router";
@@ -76,6 +77,8 @@ export const app = new Hono()
 			url: "/api/openapi",
 		}),
 	)
+	// MCP server for the AHC voice-agent workers (bearer-secret auth)
+	.all("/mcp/ahc", (c) => handleAhcMcp(c.req.raw))
 	// Payments webhook handler
 	.post("/webhooks/payments", (c) => paymentsWebhookHandler(c.req.raw))
 	// Health check

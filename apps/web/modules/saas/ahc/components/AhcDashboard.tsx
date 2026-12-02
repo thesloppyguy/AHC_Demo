@@ -14,43 +14,49 @@ import {
 import { orpc } from "@shared/lib/orpc-query-utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-	Bar,
-	BarChart,
-	ResponsiveContainer,
-	Tooltip,
-	XAxis,
-	YAxis,
-} from "recharts";
+	BookingsLine,
+	ChartCard,
+	CompletionBars,
+	FunnelChart,
+	OutreachBars,
+	ShareDonut,
+} from "./AhcCharts";
 import { useAhcCopilot } from "./AhcCopilot";
+import { KpiTile } from "./KpiTile";
+import { StageBadge } from "./StageBadge";
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
-function KpiTile({
-	label,
-	value,
-	hint,
-	tag,
-}: {
-	label: string;
-	value: string;
-	hint: string;
-	tag: "Baseline" | "Estimate" | "Assumption" | "Target" | "Calculated";
-}) {
-	return (
-		<Card>
-			<CardContent className="space-y-1 pt-6">
-				<div className="flex items-center justify-between gap-2">
-					<span className="text-muted-foreground text-sm">
-						{label}
-					</span>
-					<Badge variant="outline">{tag}</Badge>
-				</div>
-				<div className="font-semibold text-3xl">{value}</div>
-				<div className="text-muted-foreground text-xs">{hint}</div>
-			</CardContent>
-		</Card>
-	);
-}
+type Rollup = {
+	name: string;
+	eligible: number;
+	completed: number;
+};
+/**
+ * Largest groups first. Anything past `limit` is folded into one "Other" bar so
+ * every bar stays readable and every label is shown.
+ */
+const toBars = (rows: Rollup[], limit = 8) => {
+	const sorted = [...rows].sort((a, b) => b.eligible - a.eligible);
+	const bars = (rs: Rollup[]) =>
+		rs.map((r) => ({
+			name: r.name,
+			completed: r.completed,
+			open: r.eligible - r.completed,
+		}));
+	if (sorted.length <= limit) {
+		return bars(sorted);
+	}
+	const rest = sorted.slice(limit);
+	return [
+		...bars(sorted.slice(0, limit)),
+		{
+			name: `Other (${rest.length})`,
+			completed: rest.reduce((n, r) => n + r.completed, 0),
+			open: rest.reduce((n, r) => n + (r.eligible - r.completed), 0),
+		},
+	];
+};
 
 export function AhcDashboard() {
 	const queryClient = useQueryClient();
@@ -83,24 +89,14 @@ export function AhcDashboard() {
 	}
 
 	const d = summary.data;
-	const { kpis, funnel, escalationLadder, effort, icRollup } = d;
+	const { kpis, funnel, escalationLadder, effort } = d;
+	const ttr = d.timeToRecord;
 
 	return (
 		<div className="space-y-6">
-			<header className="space-y-1">
-				<h1 className="font-semibold text-2xl">
-					Annual Health Check-up (AHC): AI-first future state
-				</h1>
-				<p className="text-muted-foreground text-sm">
-					Dummy data for demo. Demo date {d.cycle.demoDate}, window
-					opens {d.cycle.windowStart}. Labels follow the
-					transformation pack: Baseline, Estimate, Assumption, Target.
-				</p>
-			</header>
-
-			<Card>
+			{/* <Card>
 				<CardContent className="flex flex-wrap items-center gap-2 pt-6">
-					<span className="mr-2 text-sm font-medium">
+					<span className="mr-2 font-medium text-sm">
 						Demo controls
 					</span>
 					<Button
@@ -138,7 +134,7 @@ export function AhcDashboard() {
 						Ask AHC agent
 					</Button>
 				</CardContent>
-			</Card>
+			</Card> */}
 
 			<section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
 				<KpiTile
@@ -147,131 +143,214 @@ export function AhcDashboard() {
 					hint={`${kpis.completed} of ${kpis.eligible} eligible`}
 					tag="Calculated"
 				/>
-				<KpiTile
+				{/* <KpiTile
 					label="Statutory 40+ coverage"
 					value={pct(kpis.statutory40Coverage)}
-					hint={`${kpis.statutory40Completed} of ${kpis.statutory40Eligible} eligible aged 40+`}
+					hint={`${kpis.statutory40Completed} of ${kpis.statutory40Eligible} eligible aged 40+. Target 100%.`}
 					tag="Target"
-				/>
+					tone={kpis.statutory40Coverage >= 1 ? "good" : "bad"}
+				/> */}
+				{/* <KpiTile
+					label="Time to record"
+					value={ttr.records ? `${ttr.averageDays} days` : "-"}
+					hint={`Check-up to health record. ${pct(ttr.withinTwoDaysRate)} within 2 days. Target 2 days or less.`}
+					tag="Target"
+					tone={
+						ttr.records === 0
+							? undefined
+							: ttr.averageDays <= 2
+								? "good"
+								: "warn"
+					}
+				/> */}
 				<KpiTile
-					label="Touchless records"
+					label="Cashless Journey"
 					value={pct(kpis.touchlessRate)}
-					hint="Completed with no human touch, over eligible. Target 80%+."
+					hint=""
 					tag="Target"
+					tone={kpis.touchlessRate >= 0.8 ? "good" : "warn"}
 				/>
 				<KpiTile
+					label="Approval Queue"
+					value={`${d.exceptions.open}`}
+					hint={`${pct(d.exceptions.rate)} of ${d.exceptions.total} submitted bills need a person to review.`}
+					tag="Calculated"
+					tone={d.exceptions.open === 0 ? "good" : "warn"}
+				/>
+				<KpiTile
+					label="Spouse coverage"
+					value={`${d.spouse.booked} of ${d.spouse.eligible}`}
+					hint="Eligible spouses with a booked check-up"
+					tag="Calculated"
+				/>
+				{/* <KpiTile
 					label="Lists reconciled by hand"
 					value={`${effort.listsReconciled.before} to ${effort.listsReconciled.after}`}
-					hint="Baseline 5 lists; future state removes the reconciliation"
+					hint="Baseline 5 lists; the new process removes the reconciliation"
 					tag="Baseline"
-				/>
-				<KpiTile
-					label="Active steps"
-					value={`${effort.steps.before} to ${effort.steps.after}`}
-					hint="Mapped in the process pack"
-					tag="Estimate"
-				/>
-				<KpiTile
-					label="Manual steps"
-					value={`${effort.manualSteps.before} to ${effort.manualSteps.after}`}
-					hint="HUMAN-type steps before and after"
-					tag="Estimate"
-				/>
-				<KpiTile
-					label="SSC + HRBP effort per case"
-					value={`${effort.minutesPerEmployee.before} to ${effort.minutesPerEmployee.after} min`}
-					hint="Per eligible employee per cycle"
-					tag="Assumption"
 				/>
 				<KpiTile
 					label="Capacity released / 1,000 staff"
 					value={`~${effort.hoursReleasedPer1000} h/yr`}
 					hint="Redeploys to site camps and exception care, not headcount"
 					tag="Assumption"
-				/>
+				/> */}
 			</section>
 
 			<section className="grid gap-4 lg:grid-cols-2">
-				<Card>
-					<CardHeader>
-						<CardTitle>Completion funnel</CardTitle>
-					</CardHeader>
-					<CardContent className="h-64">
-						<ResponsiveContainer width="100%" height="100%">
-							<BarChart
-								data={[
-									{
-										stage: "Eligible",
-										value: funnel.eligible,
-									},
-									{ stage: "Invited", value: funnel.invited },
-									{ stage: "Booked", value: funnel.booked },
-									{
-										stage: "Completed",
-										value: funnel.completed,
-									},
-								]}
-							>
-								<XAxis dataKey="stage" />
-								<YAxis allowDecimals={false} />
-								<Tooltip />
-								<Bar
-									dataKey="value"
-									fill="var(--primary)"
-									radius={6}
-								/>
-							</BarChart>
-						</ResponsiveContainer>
-					</CardContent>
-				</Card>
+				<ChartCard
+					title="Completion funnel"
+					takeaway={`${funnel.completed} of ${funnel.eligible} eligible employees have completed their check-up.`}
+				>
+					<FunnelChart
+						data={[
+							{ stage: "Eligible", value: funnel.eligible },
+							{ stage: "Invited", value: funnel.invited },
+							{ stage: "Booked", value: funnel.booked },
+							{ stage: "Completed", value: funnel.completed },
+						]}
+					/>
+				</ChartCard>
 
-				<Card>
-					<CardHeader>
-						<CardTitle>Escalation ladder (T1 to T4)</CardTitle>
-					</CardHeader>
-					<CardContent className="space-y-3">
-						{escalationLadder.map((step) => (
-							<div
-								key={step.level}
-								className="flex items-start justify-between gap-3 rounded-lg border border-border p-3"
-							>
-								<div className="space-y-0.5">
-									<div className="flex items-center gap-2 font-medium">
-										{step.level}
-										{step.statutoryOnly && (
-											<Badge variant="secondary">
-												40+ only
-											</Badge>
-										)}
-									</div>
-									<div className="text-muted-foreground text-xs">
-										Owner: {step.ownerRole}
-									</div>
-									<div className="text-muted-foreground text-xs">
-										Triggers {step.triggerDate}
-									</div>
-								</div>
-								<div className="text-right">
-									<div className="font-semibold text-xl">
-										{step.open}
-									</div>
-									<Badge
-										variant={
-											step.triggered
-												? "destructive"
-												: "outline"
-										}
-									>
-										{step.triggered
-											? "Triggered"
-											: "Not yet"}
+				<ChartCard
+					title="Statutory 40+ coverage"
+					takeaway={`${d.statutory40.completed} of ${kpis.statutory40Eligible} eligible employees aged 40+ have completed. Target 100%.`}
+					height="h-52"
+				>
+					<ShareDonut
+						solid
+						data={[
+							{
+								name: "Completed",
+								value: d.statutory40.completed,
+							},
+							{ name: "Still open", value: d.statutory40.open },
+						]}
+					/>
+				</ChartCard>
+			</section>
+
+			{/* <Card>
+				<CardHeader>
+					<CardTitle>Escalation ladder</CardTitle>
+					<p className="text-muted-foreground text-sm">
+						Open cases at each stage. Stages trigger at fixed
+						intervals after the window opens.
+					</p>
+				</CardHeader>
+				<CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+					{escalationLadder.map((step) => (
+						<div
+							key={step.level}
+							className="flex items-start justify-between gap-3 rounded-lg border border-border p-3"
+						>
+							<div className="space-y-1">
+								<StageBadge stage={step.label} />
+								{step.statutoryOnly && (
+									<Badge variant="secondary" className="ml-1">
+										40+ only
 									</Badge>
+								)}
+								<div className="text-muted-foreground text-xs">
+									Owner: {step.ownerRole}
+								</div>
+								<div className="text-muted-foreground text-xs">
+									Triggers {step.triggerDate}
 								</div>
 							</div>
-						))}
-					</CardContent>
-				</Card>
+							<div className="text-right">
+								<div className="font-semibold text-xl">
+									{step.open}
+								</div>
+								<Badge
+									variant={
+										step.triggered
+											? "destructive"
+											: "outline"
+									}
+								>
+									{step.triggered ? "Triggered" : "Not yet"}
+								</Badge>
+							</div>
+						</div>
+					))}
+				</CardContent>
+			</Card> */}
+
+			<section className="grid gap-4 lg:grid-cols-2">
+				<ChartCard
+					title="Completion by business unit"
+					takeaway="Largest business units by eligible staff. The rest are grouped as Other."
+					height="h-80"
+				>
+					<CompletionBars data={toBars(d.businessUnitRollup)} />
+				</ChartCard>
+				<ChartCard
+					title="Completion by location"
+					takeaway="Largest locations by eligible staff. The rest are grouped as Other."
+					height="h-80"
+				>
+					<CompletionBars data={toBars(d.locationRollup, 9)} />
+				</ChartCard>
 			</section>
+
+			<section className="grid gap-4 lg:grid-cols-2">
+				<ChartCard
+					title="Not booked yet, by reason"
+					takeaway="Why these employees are eligible."
+					height="h-52"
+				>
+					<ShareDonut data={d.notBookedByReason} />
+				</ChartCard>
+				{/* <ChartCard
+					title="Centre visit or home collection"
+					takeaway="How eligible employees prefer to be seen."
+					height="h-52"
+				>
+					<ShareDonut data={d.deliveryMode} />
+				</ChartCard> */}
+				<ChartCard
+					title="Invites by channel"
+					takeaway="Where invites and nudges are sent."
+					height="h-52"
+				>
+					<ShareDonut data={d.channelMix} />
+				</ChartCard>
+			</section>
+
+			<section className="grid gap-4 lg:grid-cols-2">
+				<ChartCard
+					title="Bookings over time"
+					takeaway="Running total of bookings across the check-up window."
+				>
+					<BookingsLine data={d.bookingsOverTime} />
+				</ChartCard>
+				<ChartCard
+					title="Invites and nudges sent"
+					takeaway="Nudges stop once an employee books."
+				>
+					<OutreachBars data={d.outreach} />
+				</ChartCard>
+			</section>
+
+			{/* <ChartCard
+				title="Centre capacity"
+				takeaway="Share of seats booked at each centre, by day."
+				height="h-96"
+			>
+				<SlotHeatmap data={d.slotUtilisation} />
+			</ChartCard> */}
+
+			{/* <ChartCard
+				title="Effort per employee, before and after"
+				takeaway={`About ${effort.minutesPerEmployee.before} minutes of SSC and HRBP time today, about ${effort.minutesPerEmployee.after} with the new process (assumption).`}
+				height="h-56"
+			>
+				<EffortBars
+					before={effort.minutesPerEmployee.before}
+					after={effort.minutesPerEmployee.after}
+				/>
+			</ChartCard> */}
 
 			<Card>
 				<CardHeader>
@@ -288,10 +367,10 @@ export function AhcDashboard() {
 								<TableRow>
 									<TableHead>Employee</TableHead>
 									<TableHead>Age</TableHead>
-									<TableHead>IC</TableHead>
+									<TableHead>Independent company</TableHead>
 									<TableHead>City</TableHead>
 									<TableHead>Status</TableHead>
-									<TableHead>Highest level</TableHead>
+									<TableHead>Escalation stage</TableHead>
 									<TableHead />
 								</TableRow>
 							</TableHeader>
@@ -311,10 +390,10 @@ export function AhcDashboard() {
 										<TableCell>{c.city}</TableCell>
 										<TableCell>{c.statusLabel}</TableCell>
 										<TableCell>
-											{c.highestLevel ? (
-												<Badge variant="destructive">
-													{c.highestLevel}
-												</Badge>
+											{c.highestStage ? (
+												<StageBadge
+													stage={c.highestStage}
+												/>
 											) : (
 												<Badge variant="outline">
 													None
@@ -349,13 +428,15 @@ export function AhcDashboard() {
 
 			<Card>
 				<CardHeader>
-					<CardTitle>Completion by IC (lowest first)</CardTitle>
+					<CardTitle>
+						Completion by independent company (lowest first)
+					</CardTitle>
 				</CardHeader>
 				<CardContent>
 					<Table>
 						<TableHeader>
 							<TableRow>
-								<TableHead>IC</TableHead>
+								<TableHead>Independent company</TableHead>
 								<TableHead>Eligible</TableHead>
 								<TableHead>Completed</TableHead>
 								<TableHead>Rate</TableHead>
@@ -363,9 +444,9 @@ export function AhcDashboard() {
 							</TableRow>
 						</TableHeader>
 						<TableBody>
-							{icRollup.map((r) => (
-								<TableRow key={r.ic}>
-									<TableCell>{r.ic}</TableCell>
+							{d.icRollup.map((r) => (
+								<TableRow key={r.name}>
+									<TableCell>{r.name}</TableCell>
 									<TableCell>{r.eligible}</TableCell>
 									<TableCell>{r.completed}</TableCell>
 									<TableCell>

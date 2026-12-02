@@ -11,7 +11,15 @@
 
 import { LOCALITIES } from "./geo.ts";
 import {
+	NETWORK_INFO,
+	networkForPartner,
+	type PaymentMode,
+	type ProviderNetwork,
+	paymentModeFor,
+} from "./providers.ts";
+import {
 	AHC_WINDOW_START,
+	addDays,
 	DEMO_DATE,
 	type EligibilityRule,
 	type EscalationLevel,
@@ -53,7 +61,12 @@ export type EmployeeSeed = {
 	isCompleted: boolean;
 	completionSource: "PROVIDER_FEED" | "BILL_IDP" | "SSC_MAKER_CHECKER" | null;
 	completionProvider: string | null;
+	completionNetwork: ProviderNetwork | null;
 	completionHumanTouch: boolean;
+	/** Date the check-up was performed (completed cases only). */
+	completionPerformedOn: string | null;
+	/** Date the completion reached MyHealth; gap to performedOn = time to record. */
+	completionRecordedOn: string | null;
 	escalations: EscalationLevel[];
 };
 
@@ -73,6 +86,8 @@ export type AppointmentSeed = {
 	subject: "EMPLOYEE" | "SPOUSE";
 	provider: string;
 	slotKey: string | null;
+	providerNetwork: ProviderNetwork;
+	paymentMode: PaymentMode;
 	deliveryMode: string;
 	status: string;
 	bookedBy: "HUMAN" | "AGENT" | "PROVIDER_FEED";
@@ -81,15 +96,23 @@ export type AppointmentSeed = {
 	isCamp: boolean;
 	reimbursementStatus: string;
 	reimbursementAmount: number | null;
+	/** Date the booking was made (for the bookings-over-time chart). */
+	bookedOn: string;
 };
 
 export type CheckupSeed = {
+	/** Stable id so claim files and notes can reference it. */
+	id: string;
+	/** Reviewer's request to the employee, set when the claim needs action. */
+	actionRequest: string | null;
 	employeeId: string;
 	subject: "EMPLOYEE" | "SPOUSE";
 	year: number;
 	performedOn: string;
 	provider: string;
 	packageTier: string;
+	providerNetwork: ProviderNetwork;
+	paymentMode: PaymentMode;
 	reportAvailable: boolean;
 	reportConsentStatus: string;
 	reimbursementStatus: string;
@@ -108,6 +131,8 @@ export type AgentMessageSeed = {
 	channel: "EMAIL" | "WHATSAPP";
 	template: string;
 	body: string;
+	/** Simulated send date (ISO), so the invite/nudge log has a real timeline. */
+	sentOn: string;
 };
 
 export type BillSeed = {
@@ -222,6 +247,29 @@ const CONSENT_MIX: ReadonlyArray<[string, number]> = [
 	["DENIED", 10],
 ];
 
+/** Whole days between two ISO dates (b - a). */
+function daysBetween(a: string, b: string): number {
+	return Math.round(
+		(Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) /
+			86_400_000,
+	);
+}
+
+/** Lag (days) from the check-up to the record reaching MyHealth, by source. */
+const RECORD_LAG: Record<string, [min: number, max: number]> = {
+	PROVIDER_FEED: [0, 2],
+	BILL_IDP: [2, 6],
+	SSC_MAKER_CHECKER: [3, 9],
+};
+
+/** What a reviewer typically asks for when a reimbursement claim is stuck. */
+const ACTION_REQUESTS = [
+	"The bill date is not clear. Please upload a sharper copy of the invoice.",
+	"The amount on the bill does not match the claim. Please send the final invoice.",
+	"Please attach the payment receipt along with the invoice.",
+	"The patient name on the bill does not match. Please upload the bill in the patient's name.",
+] as const;
+
 const NULL = (v: string | undefined) =>
 	v === undefined || v === "" || v === "NULL" ? null : v;
 
@@ -245,6 +293,13 @@ export function buildAhcDataset(input: {
 	slotRows: CsvRow[];
 }): AhcDataset {
 	const rand = mulberry32(42);
+	// Separate stream for the generated timeline/exception data, so adding it
+	// never shifts the values the main stream produced before.
+	const timeline = mulberry32(7);
+	// Own stream for claim review states, so they never shift the other data.
+	const claimsRand = mulberry32(11);
+	// Own stream for payment-route choices, for the same reason.
+	const payRoute = mulberry32(99);
 	const warnings: string[] = [];
 
 	// Slots keyed by center/date/start, and a center -> first-slot lookup.
@@ -317,8 +372,26 @@ export function buildAhcDataset(input: {
 			}
 		}
 		const completionProvider = isCompleted
-			? (NULL(r.diagnostic_partner) ?? "Provider (self-arranged)")
+			? (NULL(r.diagnostic_partner) ?? "Self-arranged (reimbursement)")
 			: null;
+		const completionNetwork = isCompleted
+			? networkForPartner(NULL(r.diagnostic_partner))
+			: null;
+
+		let completionPerformedOn: string | null = null;
+		let completionRecordedOn: string | null = null;
+		if (isCompleted && completionSource) {
+			const csvDate = NULL(r.appointment_date);
+			// Use the booked date when it is in the past; otherwise pick a day in the window.
+			completionPerformedOn =
+				csvDate && csvDate <= DEMO_DATE && csvDate >= AHC_WINDOW_START
+					? csvDate
+					: addDays(AHC_WINDOW_START, Math.floor(timeline() * 20));
+			const [min, max] = RECORD_LAG[completionSource] as [number, number];
+			const lag = min + Math.floor(timeline() * (max - min + 1));
+			const recorded = addDays(completionPerformedOn, lag);
+			completionRecordedOn = recorded > DEMO_DATE ? DEMO_DATE : recorded;
+		}
 
 		const escalations = isCompleted
 			? []
@@ -384,20 +457,46 @@ export function buildAhcDataset(input: {
 			isCompleted,
 			completionSource,
 			completionProvider,
+			completionNetwork,
 			completionHumanTouch,
+			completionPerformedOn,
+			completionRecordedOn,
 			escalations,
 		};
 		employees.push(employee);
 
 		if (invited) {
-			const channel: "EMAIL" | "WHATSAPP" =
-				rand() < 0.5 ? "EMAIL" : "WHATSAPP";
+			const first = r.full_name.split(" ")[0];
+			const channel = (
+				roll: () => number = timeline,
+			): "EMAIL" | "WHATSAPP" => (roll() < 0.5 ? "EMAIL" : "WHATSAPP");
+			const inviteOn = addDays(
+				AHC_WINDOW_START,
+				Math.floor(timeline() * 5),
+			);
 			agentMessages.push({
 				employeeId: r.employee_id,
-				channel,
+				// Main stream, as before, so earlier seeded values stay unchanged.
+				channel: channel(rand),
 				template: "AHC_INVITE_V1",
-				body: `Hi ${r.full_name.split(" ")[0]}, your Annual Health Check-up is due. Book your slot in the AHC Hub: one link, no separate app logins.`,
+				body: `Hi ${first}, your Annual Health Check-up is due. Book your slot in the AHC Hub: one link, no separate app logins.`,
+				sentOn: inviteOn,
 			});
+			// Nudges: only while the employee still has an open action, weekly,
+			// capped (agent charter: frequency caps) at three.
+			if (!isBooked && !isCompleted) {
+				const span = daysBetween(inviteOn, DEMO_DATE);
+				const nudges = Math.min(3, Math.floor(span / 7));
+				for (let n = 1; n <= nudges; n++) {
+					agentMessages.push({
+						employeeId: r.employee_id,
+						channel: channel(),
+						template: "AHC_NUDGE_V1",
+						body: `Hi ${first}, a reminder to book your Annual Health Check-up in the AHC Hub. Slots are filling at your nearest centre.`,
+						sentOn: addDays(inviteOn, n * 7),
+					});
+				}
+			}
 		}
 
 		if (isBooked || isCompleted) {
@@ -412,10 +511,14 @@ export function buildAhcDataset(input: {
 							slotStart,
 						)
 					: null;
+			const providerNetwork = networkForPartner(partner);
+			const paymentMode = paymentModeFor(providerNetwork);
 			appointments.push({
 				employeeId: r.employee_id,
 				subject: "EMPLOYEE",
-				provider: partner ?? "Unassigned",
+				provider: partner ?? "Self-arranged",
+				providerNetwork,
+				paymentMode,
 				slotKey: slotKey && slotMap.has(slotKey) ? slotKey : null,
 				deliveryMode: NULL(r.delivery_mode) ?? "Center_Visit",
 				status: bookingStatus.toUpperCase(),
@@ -423,17 +526,30 @@ export function buildAhcDataset(input: {
 				appointmentDate: apptDate,
 				slotStart,
 				isCamp: NULL(r.delivery_mode) === "Onsite_Camp",
-				reimbursementStatus: isCompleted
-					? weighted(rand, [
-							["PENDING", 30],
-							["SUBMITTED", 30],
-							["APPROVED", 25],
-							["PAID", 15],
-						])
-					: "NOT_APPLICABLE",
-				reimbursementAmount: isCompleted
-					? (PACKAGE_PRICE[NULL(r.package_tier) ?? ""] ?? 3650)
-					: null,
+				bookedOn: addDays(
+					AHC_WINDOW_START,
+					1 + Math.floor(timeline() * 21),
+				),
+				// Only self-arranged check-ups are reimbursed; cashless is billed
+				// directly by the network. The roll is always drawn so the main
+				// PRNG stream stays unchanged.
+				reimbursementStatus: (() => {
+					const roll = isCompleted
+						? weighted(rand, [
+								["PENDING", 30],
+								["SUBMITTED", 30],
+								["APPROVED", 25],
+								["PAID", 15],
+							])
+						: "NOT_APPLICABLE";
+					return paymentMode === "REIMBURSEMENT"
+						? roll
+						: "NOT_APPLICABLE";
+				})(),
+				reimbursementAmount:
+					isCompleted && paymentMode === "REIMBURSEMENT"
+						? (PACKAGE_PRICE[NULL(r.package_tier) ?? ""] ?? 3650)
+						: null,
 			});
 		}
 
@@ -473,13 +589,54 @@ export function buildAhcDataset(input: {
 			}
 			for (const performedOn of dates) {
 				const amount = PACKAGE_PRICE[tier ?? ""] ?? 3650;
-				const reimbursementStatus = weighted(rand, REIMBURSEMENT_MIX);
+				const rolled = weighted(rand, REIMBURSEMENT_MIX);
+				const picked = `${pick(rand, PROVIDERS)} - ${r.city}`;
+				// ~20% of past check-ups were self-arranged and reimbursed; the
+				// rest split across the three cashless networks.
+				const route = payRoute();
+				// The signed-in demo employee always has one self-arranged claim
+				// that is waiting for their reply.
+				const demoClaim =
+					r.employee_id === "EMP-1101" &&
+					subject === "EMPLOYEE" &&
+					performedOn === dates[0];
+				const providerNetwork: ProviderNetwork = demoClaim
+					? "SELF"
+					: route < 0.2
+						? "SELF"
+						: route < 0.5
+							? "HCL"
+							: route < 0.75
+								? "MEDIBUDDY"
+								: "APOLLO";
+				const provider =
+					providerNetwork === "SELF"
+						? `Self-arranged - ${r.city}`
+						: networkForPartner(picked) === providerNetwork
+							? picked
+							: `${NETWORK_INFO[providerNetwork].label} centre - ${r.city}`;
+				const paymentMode = paymentModeFor(providerNetwork);
+				let reimbursementStatus =
+					paymentMode === "CASHLESS" ? "NOT_APPLICABLE" : rolled;
+				if (demoClaim) reimbursementStatus = "SUBMITTED";
+				let actionRequest: string | null = null;
+				if (
+					reimbursementStatus === "SUBMITTED" &&
+					(demoClaim || claimsRand() < 0.35)
+				) {
+					reimbursementStatus = "ACTION_REQUIRED";
+					actionRequest = pick(claimsRand, ACTION_REQUESTS);
+				}
 				checkups.push({
+					id: `CHK-${String(checkups.length + 1).padStart(4, "0")}`,
+					actionRequest,
 					employeeId: r.employee_id,
 					subject,
 					year: Number(performedOn.slice(0, 4)),
 					performedOn,
-					provider: `${pick(rand, PROVIDERS)} - ${r.city}`,
+					provider,
+					providerNetwork,
+					paymentMode,
 					packageTier: tier ?? "Basic_Preventive",
 					reportAvailable: true,
 					reportConsentStatus: weighted(rand, CONSENT_MIX),
@@ -508,17 +665,17 @@ export function buildAhcDataset(input: {
 	// Remote-site camp plans for pending onsite staff (dummy sites).
 	const campPlans: CampPlanSeed[] = [
 		{
-			siteName: "Dharwad Works (dummy site)",
+			siteName: "Dharwad Works",
 			city: "Dharwad",
 			pendingHeadcount: 9,
-			proposedCenter: "Apollo Diagnostics - Hubballi (dummy)",
+			proposedCenter: "Apollo Diagnostics - Hubballi",
 			proposedDate: "2026-12-12",
 			odDays: 1,
 			rationale:
 				"No centre within 60 km. Camp with portable imaging plus one hub-visit day for imaging-only cases.",
 		},
 		{
-			siteName: "Jamnagar Plant (dummy site)",
+			siteName: "Jamnagar Plant",
 			city: "Jamnagar",
 			pendingHeadcount: 6,
 			proposedCenter: "Onsite camp",
@@ -565,6 +722,33 @@ export function buildAhcDataset(input: {
 	for (const bill of bills) {
 		const match = employees.find((e) => e.fullName === bill.patientName);
 		bill.employeeId = match?.employeeId ?? null;
+	}
+
+	// Generated bills: every bill-IDP completion has one (high confidence);
+	// every SSC maker-checker completion has a low-confidence one, which is
+	// what fills the exception queue.
+	const BILL_PROVIDERS = ["MediBuddy", "Apollo 24|7", "HCL Healthcare"];
+	for (const e of employees) {
+		if (!e.isCompleted || !e.completionPerformedOn) continue;
+		const lowConfidence = e.completionSource === "SSC_MAKER_CHECKER";
+		if (e.completionSource !== "BILL_IDP" && !lowConfidence) continue;
+		const amount = PACKAGE_PRICE[e.packageTier ?? ""] ?? 3650;
+		const provider = pick(timeline, BILL_PROVIDERS);
+		const confidence = lowConfidence
+			? 0.45 + Math.floor(timeline() * 30) / 100
+			: 0.84 + Math.floor(timeline() * 15) / 100;
+		const dmy = e.completionPerformedOn.split("-").reverse().join("/");
+		bills.push({
+			employeeId: e.employeeId,
+			provider,
+			billDate: e.completionPerformedOn,
+			patientName: lowConfidence ? "" : e.fullName,
+			amount: lowConfidence ? 0 : amount,
+			confidence,
+			rawText: lowConfidence
+				? `[scan artefact] ${provider} ... Dt ${dmy} ... health ... INR ?,???`
+				: `${provider} Health Check Receipt. Patient: ${e.fullName}. Date ${dmy}. Total INR ${amount.toLocaleString("en-IN")}.`,
+		});
 	}
 
 	return {

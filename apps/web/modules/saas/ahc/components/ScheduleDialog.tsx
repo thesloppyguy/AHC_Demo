@@ -15,6 +15,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { MapPinIcon, TentIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { NetworkBadge } from "./ahc-ui";
 
 type Choice =
 	| { kind: "slot"; slotId: string; label: string }
@@ -31,6 +32,7 @@ export function ScheduleDialog({
 	mode,
 	employeeId,
 	defaultAddress,
+	subject = "EMPLOYEE",
 	onDone,
 }: {
 	open: boolean;
@@ -38,6 +40,8 @@ export function ScheduleDialog({
 	mode: "me" | "admin";
 	employeeId?: string;
 	defaultAddress?: string | null;
+	/** Who the booking is for. Spouses book a centre slot only (no camp option). */
+	subject?: "EMPLOYEE" | "SPOUSE";
 	onDone?: () => void;
 }) {
 	const queryClient = useQueryClient();
@@ -49,11 +53,11 @@ export function ScheduleDialog({
 			? orpc.ahc.me.slots.mutationOptions()
 			: orpc.ahc.admin.slots.mutationOptions(),
 	);
-	const scheduleMutation = useMutation(
-		mode === "me"
-			? orpc.ahc.me.schedule.mutationOptions()
-			: orpc.ahc.admin.schedule.mutationOptions(),
+	const meSchedule = useMutation(orpc.ahc.me.schedule.mutationOptions());
+	const adminSchedule = useMutation(
+		orpc.ahc.admin.schedule.mutationOptions(),
 	);
+	const scheduleMutation = mode === "me" ? meSchedule : adminSchedule;
 	const campMutation = useMutation(orpc.ahc.me.requestCamp.mutationOptions());
 
 	const options = slotsMutation.data;
@@ -71,14 +75,18 @@ export function ScheduleDialog({
 		if (!choice) return;
 		try {
 			if (choice.kind === "slot") {
-				await scheduleMutation.mutateAsync(
-					(mode === "me"
-						? { slotId: choice.slotId }
-						: {
-								employeeId: employeeId as string,
-								slotId: choice.slotId,
-							}) as never,
-				);
+				if (mode === "me") {
+					await meSchedule.mutateAsync({
+						slotId: choice.slotId,
+						subject,
+					});
+				} else {
+					await adminSchedule.mutateAsync({
+						employeeId: employeeId as string,
+						slotId: choice.slotId,
+						subject,
+					});
+				}
 				finish(`Check-up booked: ${choice.label}`);
 			} else {
 				const res = await campMutation.mutateAsync({ address });
@@ -97,7 +105,13 @@ export function ScheduleDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
 				<DialogHeader>
-					<DialogTitle>Schedule health check-up</DialogTitle>
+					<DialogTitle>
+						{subject === "SPOUSE"
+							? mode === "me"
+								? "Schedule your spouse's health check-up"
+								: "Schedule spouse's health check-up"
+							: "Schedule health check-up"}
+					</DialogTitle>
 					<DialogDescription>
 						{mode === "me"
 							? "Tell us where you are. We will suggest nearby centres, or you can opt for an on-site camp."
@@ -149,6 +163,10 @@ export function ScheduleDialog({
 									<span className="font-normal text-foreground/60">
 										{c.distanceKm} km away
 									</span>
+									<NetworkBadge
+										network={c.providerNetwork}
+										showMode
+									/>
 								</div>
 								{c.slots.length === 0 ? (
 									<p className="text-foreground/60 text-xs">
@@ -186,7 +204,14 @@ export function ScheduleDialog({
 							</div>
 						))}
 
-						{mode === "me" && (
+						<div className="rounded-xl border border-dashed p-3 text-foreground/70 text-xs">
+							<b>Cashless</b> at HCL Healthcare, MediBuddy and
+							Apollo centres: no payment from you. Prefer another
+							hospital? <b>Self-arranged</b>: pay there, then
+							upload the bill to claim a reimbursement.
+						</div>
+
+						{mode === "me" && subject === "EMPLOYEE" && (
 							<div
 								className={`rounded-xl border p-3 ${choice?.kind === "camp" ? "border-primary bg-primary/5" : ""}`}
 							>

@@ -5,7 +5,7 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { orpc } from "@shared/lib/orpc-query-utils";
 import { useQuery } from "@tanstack/react-query";
 import { CurrentCycleCard } from "./CurrentCycleCard";
-import { HistoryTable } from "./HistoryTable";
+import { MyHistoryTable } from "./MyHistoryTable";
 
 export function MyCheckups() {
 	const { data: me, isLoading } = useQuery(orpc.ahc.me.get.queryOptions());
@@ -25,7 +25,7 @@ export function MyCheckups() {
 					<CardTitle>History, reports and reimbursement</CardTitle>
 				</CardHeader>
 				<CardContent>
-					<HistoryTable rows={me.history} />
+					<MyHistoryTable rows={me.history} />
 				</CardContent>
 			</Card>
 		</div>
