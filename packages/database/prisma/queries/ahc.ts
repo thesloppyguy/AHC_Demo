@@ -182,8 +182,8 @@ const employeeDetailInclude = {
 };
 
 export async function getAhcEmployeeDetailByEmail(email: string) {
-	return await db.ahcEmployee.findUnique({
-		where: { email },
+	return await db.ahcEmployee.findFirst({
+		where: { email: { equals: email.trim(), mode: "insensitive" } },
 		include: employeeDetailInclude,
 	});
 }
