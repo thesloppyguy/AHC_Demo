@@ -49,7 +49,10 @@ export function Stepper(props: {
 
 			return (
 				<Fragment key={index}>
-					<div aria-selected={selected} className={className}>
+					<div
+						aria-current={selected ? "step" : undefined}
+						className={className}
+					>
 						<span className={labelClassName}>
 							{number}
 							<If condition={!isNumberVariant}>. {label}</If>

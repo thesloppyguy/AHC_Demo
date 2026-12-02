@@ -19,25 +19,30 @@ import {
 import { useSession } from "@saas/auth/hooks/use-session";
 import { UserAvatar } from "@shared/components/UserAvatar";
 import {
-	BookIcon,
 	HardDriveIcon,
-	HomeIcon,
 	LogOutIcon,
 	MoonIcon,
-	MoreVerticalIcon,
 	SettingsIcon,
+	ShieldIcon,
 	SunIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export function UserMenu({ showUserName }: { showUserName?: boolean }) {
 	const t = useTranslations();
 	const { user } = useSession();
 	const { setTheme: setCurrentTheme, theme: currentTheme } = useTheme();
 	const [theme, setTheme] = useState<string>(currentTheme ?? "system");
+	// Radix Menu generates useId-based attrs that can mismatch under Next/React 19 SSR.
+	// Render the visible trigger on both sides first; attach the menu after mount.
+	const [menuReady, setMenuReady] = useState(false);
+
+	useEffect(() => {
+		setMenuReady(true);
+	}, []);
 
 	const colorModeOptions = [
 		{
@@ -76,31 +81,33 @@ export function UserMenu({ showUserName }: { showUserName?: boolean }) {
 
 	const { name, email, image } = user;
 
+	const trigger = (
+		<button
+			type="button"
+			className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-primary md:px-2 md:py-2 md:hover:bg-primary/10"
+			aria-label="User menu"
+		>
+			<span className="flex items-center gap-2">
+				<UserAvatar name={name ?? ""} avatarUrl={image} />
+				{showUserName && (
+					<span className="text-left leading-tight">
+						<span className="font-medium text-sm">{name}</span>
+						<span className="block text-xs opacity-70">
+							{email}
+						</span>
+					</span>
+				)}
+			</span>
+		</button>
+	);
+
+	if (!menuReady) {
+		return trigger;
+	}
+
 	return (
 		<DropdownMenu modal={false}>
-			<DropdownMenuTrigger asChild>
-				<button
-					type="button"
-					className="flex cursor-pointer w-full items-center justify-between gap-2 rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-primary md:w-[100%+1rem] md:px-2 md:py-1.5 md:hover:bg-primary/5"
-					aria-label="User menu"
-				>
-					<span className="flex items-center gap-2">
-						<UserAvatar name={name ?? ""} avatarUrl={image} />
-						{showUserName && (
-							<span className="text-left leading-tight">
-								<span className="font-medium text-sm">
-									{name}
-								</span>
-								<span className="block text-xs opacity-70">
-									{email}
-								</span>
-							</span>
-						)}
-					</span>
-
-					{showUserName && <MoreVerticalIcon className="size-4" />}
-				</button>
-			</DropdownMenuTrigger>
+			<DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
 
 			<DropdownMenuContent align="end">
 				<DropdownMenuLabel>
@@ -112,11 +119,27 @@ export function UserMenu({ showUserName }: { showUserName?: boolean }) {
 
 				<DropdownMenuSeparator />
 
+				{user.role === "admin" && (
+					<DropdownMenuItem asChild>
+						<Link href="/app/admin">
+							<ShieldIcon className="mr-2 size-4" />
+							{t("app.menu.admin")}
+						</Link>
+					</DropdownMenuItem>
+				)}
+
+				<DropdownMenuItem asChild>
+					<Link href="/app/settings">
+						<SettingsIcon className="mr-2 size-4" />
+						{t("app.userMenu.settings")}
+					</Link>
+				</DropdownMenuItem>
+
 				{/* Color mode selection */}
 				<DropdownMenuSub>
 					<DropdownMenuSubTrigger>
 						<SunIcon className="mr-2 size-4" />
-						{t("app.userMenu.colorMode")}
+						Theme
 					</DropdownMenuSubTrigger>
 					<DropdownMenuPortal>
 						<DropdownMenuSubContent>
@@ -142,27 +165,6 @@ export function UserMenu({ showUserName }: { showUserName?: boolean }) {
 				</DropdownMenuSub>
 
 				<DropdownMenuSeparator />
-
-				<DropdownMenuItem asChild>
-					<Link href="/app/settings/general">
-						<SettingsIcon className="mr-2 size-4" />
-						{t("app.userMenu.accountSettings")}
-					</Link>
-				</DropdownMenuItem>
-
-				<DropdownMenuItem asChild>
-					<a href="https://supastarter.dev/docs/nextjs">
-						<BookIcon className="mr-2 size-4" />
-						{t("app.userMenu.documentation")}
-					</a>
-				</DropdownMenuItem>
-
-				<DropdownMenuItem asChild>
-					<Link href="/">
-						<HomeIcon className="mr-2 size-4" />
-						{t("app.userMenu.home")}
-					</Link>
-				</DropdownMenuItem>
 
 				<DropdownMenuItem onClick={onLogout}>
 					<LogOutIcon className="mr-2 size-4" />

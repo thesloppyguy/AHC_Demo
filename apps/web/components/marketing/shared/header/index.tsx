@@ -15,7 +15,14 @@ export default function Header() {
 					href="/"
 					className="absolute left-0 text-black no-underline"
 				>
-					Sashflow
+					{/* eslint-disable-next-line @next/next/no-img-element */}
+					<img
+						src="/images/lokibots-logo.svg"
+						alt="LokiBots"
+						width={120}
+						height={55}
+						className="h-6 w-auto"
+					/>
 				</Link>
 				<button
 					type="button"

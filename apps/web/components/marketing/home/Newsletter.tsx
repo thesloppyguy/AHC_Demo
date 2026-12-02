@@ -45,9 +45,9 @@ export function Newsletter() {
 						</h2>
 						<a
 							className="font-approachable text-2xl text-tertiary-fixed font-bold hover:underline decoration-2 underline-offset-8"
-							href="mailto:hello@sashflow.com"
+							href="mailto:info@lokibots.com"
 						>
-							hello@sashflow.com
+							info@lokibots.com
 						</a>
 					</div>
 					<div className="flex justify-center lg:justify-end">

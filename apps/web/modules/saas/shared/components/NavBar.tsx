@@ -1,88 +1,56 @@
 "use client";
 import { config } from "@repo/config";
 import { cn } from "@repo/ui/utils";
-import { useSession } from "@saas/auth/hooks/use-session";
-import { useActiveOrganization } from "@saas/organizations/hooks/use-active-organization";
+import { useAppSidebar } from "@saas/shared/components/app-sidebar-context";
 import { UserMenu } from "@saas/shared/components/UserMenu";
 import { Logo } from "@shared/components/Logo";
 import {
-	BotMessageSquareIcon,
-	ChevronRightIcon,
-	HomeIcon,
-	SettingsIcon,
-	UserCog2Icon,
-	UserCogIcon,
+	FlaskConicalIcon,
+	HeartPulseIcon,
+	StethoscopeIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { OrganzationSelect } from "../../organizations/components/OrganizationSelect";
 
 export function NavBar() {
-	const t = useTranslations();
 	const pathname = usePathname();
-	const { user } = useSession();
-	const { activeOrganization, isOrganizationAdmin } = useActiveOrganization();
+	const { open } = useAppSidebar();
 
 	const { useSidebarLayout } = config.ui.saas;
 
-	const basePath = activeOrganization
-		? `/app/${activeOrganization.slug}`
-		: "/app";
-
 	const menuItems = [
 		{
-			label: t("app.menu.start"),
-			href: basePath,
-			icon: HomeIcon,
-			isActive: pathname === basePath,
+			label: "My Health",
+			href: "/app/ahc",
+			icon: HeartPulseIcon,
+			isActive: pathname === "/app/ahc",
 		},
 		{
-			label: t("app.menu.aiChatbot"),
-			href: activeOrganization
-				? `/app/${activeOrganization.slug}/chatbot`
-				: "/app/chatbot",
-			icon: BotMessageSquareIcon,
-			isActive: pathname.includes("/chatbot"),
+			label: "Health Checkup",
+			href: "/app/ahc/checkup",
+			icon: StethoscopeIcon,
+			isActive: pathname.startsWith("/app/ahc/checkup"),
 		},
-		...(activeOrganization && isOrganizationAdmin
-			? [
-					{
-						label: t("app.menu.organizationSettings"),
-						href: `${basePath}/settings`,
-						icon: SettingsIcon,
-						isActive: pathname.startsWith(`${basePath}/settings/`),
-					},
-				]
-			: []),
 		{
-			label: t("app.menu.accountSettings"),
-			href: "/app/settings",
-			icon: UserCog2Icon,
-			isActive: pathname.startsWith("/app/settings/"),
+			label: "Simulation",
+			href: "/app/ahc/simulation",
+			icon: FlaskConicalIcon,
+			isActive: pathname.startsWith("/app/ahc/simulation"),
 		},
-		...(user?.role === "admin"
-			? [
-					{
-						label: t("app.menu.admin"),
-						href: "/app/admin",
-						icon: UserCogIcon,
-						isActive: pathname.startsWith("/app/admin/"),
-					},
-				]
-			: []),
 	];
 
 	return (
 		<nav
 			className={cn("w-full", {
-				"w-full md:fixed md:top-0 md:left-0 md:h-full md:w-[280px]":
+				"w-full md:fixed md:top-0 md:left-0 md:h-full md:w-[280px] md:bg-background md:transition-[width,transform] md:duration-200":
 					useSidebarLayout,
+				"md:pointer-events-none md:w-0 md:-translate-x-full md:overflow-hidden md:opacity-0":
+					useSidebarLayout && !open,
 			})}
 		>
 			<div
 				className={cn("container max-w-6xl py-4", {
-					"container max-w-6xl py-4 md:flex md:h-full md:flex-col md:px-6 md:pt-6 md:pb-0":
+					"container max-w-6xl py-4 md:flex md:h-full md:flex-col md:px-4 md:pt-6 md:pb-0":
 						useSidebarLayout,
 				})}
 			>
@@ -93,32 +61,9 @@ export function NavBar() {
 								useSidebarLayout,
 						})}
 					>
-						<Link href="/app" className="block">
+						<Link href="/app" className="block md:px-2">
 							<Logo />
 						</Link>
-
-						{config.organizations.enable &&
-							!config.organizations.hideOrganization && (
-								<>
-									<span
-										className={cn(
-											"hidden opacity-30 md:block",
-											{
-												"md:hidden": useSidebarLayout,
-											},
-										)}
-									>
-										<ChevronRightIcon className="size-4" />
-									</span>
-
-									<OrganzationSelect
-										className={cn({
-											"md:-mx-2 md:mt-2":
-												useSidebarLayout,
-										})}
-									/>
-								</>
-							)}
 					</div>
 
 					<div
@@ -137,7 +82,7 @@ export function NavBar() {
 					className={cn(
 						"no-scrollbar -mx-4 -mb-4 mt-6 flex list-none items-center justify-start gap-4 overflow-x-auto px-4 text-sm",
 						{
-							"md:mx-0 md:my-4 md:flex md:flex-col md:items-stretch md:gap-1 md:px-0":
+							"md:mx-0 md:mt-8 md:mb-0 md:flex md:min-h-0 md:flex-1 md:flex-col md:items-stretch md:gap-1.5 md:overflow-y-auto md:overflow-x-hidden md:px-0":
 								useSidebarLayout,
 						},
 					)}
@@ -146,26 +91,33 @@ export function NavBar() {
 						<li key={menuItem.href}>
 							<Link
 								href={menuItem.href}
-								className={cn(
-									"flex items-center gap-2 whitespace-nowrap border-b-2 px-1 pb-3",
-									[
-										menuItem.isActive
-											? "border-primary font-bold"
-											: "border-transparent",
-									],
-									{
-										"md:-mx-6 md:border-b-0 md:border-l-2 md:px-6 md:py-2":
-											useSidebarLayout,
-									},
-								)}
 								prefetch
+								className={cn(
+									"flex items-center gap-2.5 whitespace-nowrap font-medium transition-colors",
+									useSidebarLayout
+										? cn(
+												"border-b-2 px-1 pb-3 md:w-full md:rounded-xl md:border-0 md:px-3 md:py-2.5",
+												menuItem.isActive
+													? "border-primary text-primary md:border-transparent md:bg-primary md:text-primary-foreground md:shadow-sm"
+													: "border-transparent text-foreground/70 md:hover:bg-primary/10 md:hover:text-foreground",
+											)
+										: cn(
+												"border-b-2 px-1 pb-3",
+												menuItem.isActive
+													? "border-primary font-bold text-primary"
+													: "border-transparent text-foreground/70",
+											),
+								)}
 							>
 								<menuItem.icon
-									className={`size-4 shrink-0 ${
+									className={cn(
+										"size-4 shrink-0",
 										menuItem.isActive
-											? "text-primary"
-											: "opacity-50"
-									}`}
+											? useSidebarLayout
+												? "text-primary md:text-primary-foreground"
+												: "text-primary"
+											: "opacity-60",
+									)}
 								/>
 								<span>{menuItem.label}</span>
 							</Link>
@@ -175,7 +127,7 @@ export function NavBar() {
 
 				<div
 					className={cn(
-						"-mx-4 md:-mx-6 mt-auto mb-0 hidden p-4 md:p-4",
+						"mt-auto mb-0 hidden border-t border-border/60 p-3",
 						{
 							"md:block": useSidebarLayout,
 						},

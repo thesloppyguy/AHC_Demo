@@ -69,6 +69,7 @@ export function ImageUploader(
 
   return (
     <div className={'flex items-center space-x-4'}>
+      {/* biome-ignore lint/a11y/noLabelWithoutControl: nested Input component renders the native file input */}
       <label className={'animate-in fade-in zoom-in-50 relative h-20 w-20'}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -97,6 +98,7 @@ function FallbackImage(
 ) {
   return (
     <div className={'flex items-center space-x-4'}>
+      {/* biome-ignore lint/a11y/noLabelWithoutControl: children include the native file input via ImageUploadInput */}
       <label
         className={
           'border-border animate-in fade-in zoom-in-50 hover:border-primary relative flex h-20 w-20 cursor-pointer flex-col items-center justify-center rounded-full border'

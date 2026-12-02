@@ -1,4 +1,4 @@
-import { headingFont, poppins } from "@app/fonts";
+import { geistMono, geistSans, headingFont, lora } from "@app/fonts";
 import { cn } from "@repo/ui/utils";
 import { ClientProviders } from "@shared/components/ClientProviders";
 import { ConsentProvider } from "@shared/components/ConsentProvider";
@@ -17,7 +17,12 @@ export async function Document({
 		<html
 			lang={locale}
 			suppressHydrationWarning
-			className={cn(poppins.variable, headingFont.variable)}
+			className={cn(
+				geistSans.variable,
+				geistMono.variable,
+				lora.variable,
+				headingFont.variable,
+			)}
 		>
 			<body
 				className={cn(

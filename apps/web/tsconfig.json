@@ -2,6 +2,7 @@
 	"extends": "@repo/tsconfig/nextjs.json",
 	"compilerOptions": {
 		"plugins": [{ "name": "next" }],
+		"allowImportingTsExtensions": true,
 		"paths": {
 			"@app/*": ["./app/*"],
 			"@assets/*": ["./assets/*"],

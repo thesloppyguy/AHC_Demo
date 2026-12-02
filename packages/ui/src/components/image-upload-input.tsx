@@ -132,6 +132,7 @@ export const ImageUploadInput = function ImageUploadInputComponent({
 	}
 
 	return (
+		// biome-ignore lint/a11y/noLabelWithoutControl: nested Input component renders the native file input
 		<label
 			id={"image-upload-input"}
 			className={

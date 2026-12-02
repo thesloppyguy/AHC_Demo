@@ -86,12 +86,13 @@ export function Sidebar(props: {
 
 	return (
 		<SidebarContext.Provider value={ctx}>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: hover expand is visual-only; not a keyboard control */}
 			<div
 				className={containerClassName}
 				onMouseEnter={onMouseEnter}
 				onMouseLeave={onMouseLeave}
 			>
-				<div aria-expanded={!collapsed} className={className}>
+				<div className={className}>
 					{typeof props.children === "function"
 						? props.children(ctx)
 						: props.children}
@@ -162,6 +163,7 @@ export function SidebarGroup({
 		if (collapsible) {
 			return (
 				<button
+					type="button"
 					aria-expanded={!isGroupCollapsed}
 					aria-controls={id}
 					onClick={() => setIsGroupCollapsed(!isGroupCollapsed)}
@@ -362,10 +364,14 @@ export function SidebarNavigation({
 										</SidebarItem>
 									);
 								}
+
+								return null;
 							})}
 						</SidebarGroup>
 					);
 				}
+
+				return null;
 			})}
 		</>
 	);

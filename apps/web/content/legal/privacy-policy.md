@@ -17,7 +17,7 @@ The words of which the initial letter is capitalized have meanings defined under
 
 ### Definitions
 For the purposes of this Privacy Policy:
-* **Company** (referred to as either "the Company", "We", "Us" or "Our" in this Agreement) refers to Sashflow.
+* **Company** (referred to as either "the Company", "We", "Us" or "Our" in this Agreement) refers to LokiBots.
 * **Service** refers to the Website.
 * **You** means the individual accessing or using the Service, or the company, or other legal entity on behalf of which such individual is accessing or using the Service, as applicable.
 
@@ -37,4 +37,4 @@ Usage Data may include information such as Your Device's Internet Protocol addre
 
 ## Contact Us
 If you have any questions about this Privacy Policy, You can contact us:
-* By email: contact@sashflow.com
+* By email: info@lokibots.com

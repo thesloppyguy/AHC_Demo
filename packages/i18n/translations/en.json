@@ -86,7 +86,8 @@
 			"colorMode": "Color mode",
 			"documentation": "Documentation",
 			"home": "Home",
-			"logout": "Logout"
+			"logout": "Logout",
+			"settings": "Settings"
 		}
 	},
 	"auth": {
@@ -834,7 +835,7 @@
 			"searchPlaceholder": "Articles / Gallery / Diary / Resources"
 		},
 		"footer": {
-			"brand": "Yike Time",
+			"brand": "LokiBots",
 			"rightsReserved": "All rights reserved."
 		},
 		"meta": {
@@ -849,7 +850,7 @@
 			"today": "Today"
 		},
 		"about": {
-			"title": "About Yike Time",
+			"title": "About LokiBots",
 			"showMore": "Show more",
 			"showLess": "Show less",
 			"updating": "More updates coming soon"

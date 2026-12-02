@@ -103,3 +103,10 @@ export const app = new Hono()
 
 		await next();
 	});
+
+export {
+	AHC_AGENT_SYSTEM_PROMPT,
+	buildAhcAgentTools,
+} from "./modules/ahc/agent-tools";
+export { runAhcAgent } from "./modules/ahc/agent";
+export type { PersonView } from "./modules/ahc/people";

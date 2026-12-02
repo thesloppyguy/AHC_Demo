@@ -34,7 +34,7 @@ export const UserAvatar = ({
 	return (
 		<Avatar className={className}>
 			<AvatarImage src={avatarSrc} />
-			<AvatarFallback className="bg-secondary/10 text-secondary">
+			<AvatarFallback className="bg-primary font-medium text-primary-foreground">
 				{initials}
 			</AvatarFallback>
 		</Avatar>

@@ -39,6 +39,7 @@ export type Config = {
 			notes: string;
 			fell: string;
 			pictures: string;
+			files: string;
 		};
 	};
 	ui: {
@@ -85,5 +86,12 @@ export type Config = {
 				>;
 			};
 		};
+	};
+	chro: {
+		syncEnabled: boolean;
+		syncIntervalMinutes: number;
+		employeeEndpoint: string;
+		cprEndpoint: string;
+		timeoutMs: number;
 	};
 };

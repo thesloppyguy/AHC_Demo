@@ -1,260 +1,426 @@
 datasource db {
-    provider = "postgresql"
-    url      = env("DATABASE_URL")
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 generator client {
-    provider = "prisma-client-js"
-    output   = "./generated/client"
+  provider = "prisma-client-js"
+  output   = "./generated/client"
 }
 
 generator zod {
-    provider = "prisma-zod-generator"
-    output   = "./zod"
-    config   = "./zod-generator.config.json"
+  provider = "prisma-zod-generator"
+  output   = "./zod"
+  config   = "./zod-generator.config.json"
 }
 
 model User {
-    id                 String       @id @default(cuid())
-    name               String
-    email              String
-    emailVerified      Boolean
-    image              String?
-    createdAt          DateTime
-    updatedAt          DateTime
-    username           String?
-    role               String?
-    banned             Boolean?
-    banReason          String?
-    banExpires         DateTime?
-    onboardingComplete Boolean      @default(false)
-    paymentsCustomerId String?
-    locale             String?
-    twoFactorEnabled   Boolean?
-    sessions           Session[]
-    accounts           Account[]
-    passkeys           Passkey[]
-    invitations        Invitation[]
-    purchases          Purchase[]
-    members            Member[]
-    twofactors         TwoFactor[]
-    aiChats            AiChat[]
+  id                 String       @id @default(cuid())
+  name               String
+  email              String
+  emailVerified      Boolean
+  image              String?
+  createdAt          DateTime
+  updatedAt          DateTime
+  username           String?
+  role               String?
+  banned             Boolean?
+  banReason          String?
+  banExpires         DateTime?
+  onboardingComplete Boolean      @default(false)
+  paymentsCustomerId String?
+  locale             String?
+  twoFactorEnabled   Boolean?
+  sessions           Session[]
+  accounts           Account[]
+  passkeys           Passkey[]
+  invitations        Invitation[]
+  purchases          Purchase[]
+  members            Member[]
+  twofactors         TwoFactor[]
+  aiChats            AiChat[]
 
-    @@unique([email])
-    @@unique([username])
-    @@map("user")
+  @@unique([email])
+  @@unique([username])
+  @@map("user")
 }
 
 model Session {
-    id        String   @id @default(cuid())
-    expiresAt DateTime
-    ipAddress String?
-    userAgent String?
-    userId    String
-    user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-    impersonatedBy String?
+  impersonatedBy String?
 
-    activeOrganizationId String?
+  activeOrganizationId String?
 
-    token     String
-    createdAt DateTime
-    updatedAt DateTime
+  token     String
+  createdAt DateTime
+  updatedAt DateTime
 
-    @@unique([token])
-    @@map("session")
+  @@unique([token])
+  @@map("session")
 }
 
 model Account {
-    id           String    @id @default(cuid())
-    accountId    String
-    providerId   String
-    userId       String
-    user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-    accessToken  String?   @db.Text
-    refreshToken String?   @db.Text
-    idToken      String?   @db.Text
-    expiresAt    DateTime?
-    password     String?
+  id           String    @id @default(cuid())
+  accountId    String
+  providerId   String
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken  String?   @db.Text
+  refreshToken String?   @db.Text
+  idToken      String?   @db.Text
+  expiresAt    DateTime?
+  password     String?
 
-    accessTokenExpiresAt  DateTime?
-    refreshTokenExpiresAt DateTime?
-    scope                 String?
-    createdAt             DateTime
-    updatedAt             DateTime
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  createdAt             DateTime
+  updatedAt             DateTime
 
-    @@map("account")
+  @@map("account")
 }
 
 model Verification {
-    id         String   @id @default(cuid())
-    identifier String
-    value      String   @db.Text
-    expiresAt  DateTime
+  id         String   @id @default(cuid())
+  identifier String
+  value      String   @db.Text
+  expiresAt  DateTime
 
-    createdAt DateTime?
-    updatedAt DateTime?
+  createdAt DateTime?
+  updatedAt DateTime?
 
-    @@map("verification")
+  @@map("verification")
 }
 
 model Passkey {
-    id           String    @id @default(cuid())
-    name         String?
-    publicKey    String
-    userId       String
-    user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-    credentialID String
-    counter      Int
-    deviceType   String
-    backedUp     Boolean
-    transports   String?
-    createdAt    DateTime?
+  id           String    @id @default(cuid())
+  name         String?
+  publicKey    String
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credentialID String
+  counter      Int
+  deviceType   String
+  backedUp     Boolean
+  transports   String?
+  createdAt    DateTime?
 
-    @@map("passkey")
+  @@map("passkey")
 }
 
 model TwoFactor {
-    id          String @id @default(cuid())
-    secret      String
-    backupCodes String
-    userId      String
-    user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String @id @default(cuid())
+  secret      String
+  backupCodes String
+  userId      String
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-    @@map("twoFactor")
+  @@map("twoFactor")
 }
 
 model Organization {
-    id                 String       @id @default(cuid())
-    name               String
-    slug               String?
-    logo               String?
-    createdAt          DateTime
-    metadata           String?
-    paymentsCustomerId String?
-    members            Member[]
-    invitations        Invitation[]
-    purchases          Purchase[]
-    aiChats            AiChat[]
+  id                 String       @id @default(cuid())
+  name               String
+  slug               String?
+  logo               String?
+  createdAt          DateTime
+  metadata           String?
+  paymentsCustomerId String?
+  members            Member[]
+  invitations        Invitation[]
+  purchases          Purchase[]
+  aiChats            AiChat[]
 
-    @@unique([slug])
-    @@map("organization")
+  @@unique([slug])
+  @@map("organization")
 }
 
 model Member {
-    id             String       @id @default(cuid())
-    organizationId String
-    organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-    userId         String
-    user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-    role           String
-    createdAt      DateTime
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           String
+  createdAt      DateTime
 
-    @@unique([organizationId, userId])
-    @@map("member")
+  @@unique([organizationId, userId])
+  @@map("member")
 }
 
 model Invitation {
-    id             String       @id @default(cuid())
-    organizationId String
-    organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-    email          String
-    role           String?
-    status         String
-    expiresAt      DateTime
-    inviterId      String
-    user           User         @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String
+  role           String?
+  status         String
+  expiresAt      DateTime
+  inviterId      String
+  user           User         @relation(fields: [inviterId], references: [id], onDelete: Cascade)
 
-    @@map("invitation")
+  @@map("invitation")
 }
 
 enum PurchaseType {
-    SUBSCRIPTION
-    ONE_TIME
+  SUBSCRIPTION
+  ONE_TIME
 }
 
 model Purchase {
-    id             String        @id @default(cuid())
-    organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-    organizationId String?
-    user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-    userId         String?
-    type           PurchaseType
-    customerId     String
-    subscriptionId String?       @unique
-    productId      String
-    status         String?
-    createdAt      DateTime      @default(now())
-    updatedAt      DateTime      @updatedAt
+  id             String        @id @default(cuid())
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organizationId String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String?
+  type           PurchaseType
+  customerId     String
+  subscriptionId String?       @unique
+  productId      String
+  status         String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
-    @@index([subscriptionId])
-    @@map("purchase")
+  @@index([subscriptionId])
+  @@map("purchase")
 }
 
 model AiChat {
-    id             String        @id @default(cuid())
-    organizationId String?
-    organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-    userId         String?
-    user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-    title          String?
-    /// [ChatMessages]
-    messages       Json          @default("[]")
-    createdAt      DateTime      @default(now())
-    updatedAt      DateTime      @updatedAt
+  id             String        @id @default(cuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title          String?
+  /// [ChatMessages]
+  messages       Json          @default("[]")
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
-    @@map("ai_chat")
+  @@map("ai_chat")
 }
 
-model NoteTag {
-    id        String   @id @default(cuid())
-    name      String
-    notes     Note[]
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+// ---------------------------------------------------------------------------
+// AHC (Annual Health Check-up) demo. Status-only data: no clinical results.
+// Enum-like fields are stored as strings; allowed values are documented per
+// model and enforced in packages/api/modules/ahc/lib.
+// ---------------------------------------------------------------------------
 
-    @@map("note_tag")
+model AhcCycle {
+  id          String   @id @default(cuid())
+  label       String
+  windowStart DateTime @db.Date
+  windowEnd   DateTime @db.Date
+  demoDate    DateTime @db.Date
+  createdAt   DateTime @default(now())
+
+  @@map("ahc_cycle")
 }
 
-model Note {
-    id          String   @id @default(cuid())
-    title       String
-    content     Json
-    imageUrl    String?
-    description String?
-    published   Boolean  @default(false)
-    noteTagId   String
-    noteTag     NoteTag  @relation(fields: [noteTagId], references: [id], onDelete: Cascade)
-    createdAt   DateTime @default(now())
-    updatedAt   DateTime @updatedAt
+model AhcEmployee {
+  id                String    @id @default(cuid())
+  employeeId        String    @unique
+  email             String?   @unique
+  address           String?
+  locality          String?
+  fullName          String
+  age               Int
+  gender            String
+  city              String
+  department        String
+  roleRiskCategory  String
+  employmentStatus  String
+  hireDate          DateTime  @db.Date
+  lastCheckupDate   DateTime? @db.Date
+  ic                String
+  businessUnit      String
+  location          String
+  hrbpName          String
+  isEligible        Boolean
+  eligibilityRule   String
+  isStatutory40Plus Boolean
+  packageTier       String?
+  deliveryMode      String?
+  spouseName        String?
+  spouseAge         Int?
+  spouseEligible    Boolean   @default(false)
+  completionStatus  String    @default("OPEN") // OPEN | COMPLETED
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-    @@map("note")
+  appointments  AhcAppointment[]
+  completions   AhcCompletionEvent[]
+  escalations   AhcEscalation[]
+  agentMessages AhcAgentMessage[]
+  billDocuments AhcBillDocument[]
+  checkups      AhcCheckup[]
+  campRequests  AhcCampRequest[]
+
+  @@index([isEligible, isStatutory40Plus])
+  @@index([ic])
+  @@map("ahc_employee")
 }
 
-model Fell {
-    id        String   @id @default(cuid())
-    name      String
-    weather   String
-    content   Json
-    imageUrl  String?
-    published Boolean  @default(false)
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+model AhcSlot {
+  id                String   @id @default(cuid())
+  centerId          String
+  diagnosticPartner String
+  city              String
+  slotDate          DateTime @db.Date
+  slotStart         String
+  capacity          Int
+  bookedCount       Int      @default(0)
+  isOpen            Boolean  @default(true)
 
-    @@map("fell")
+  appointments AhcAppointment[]
+
+  @@unique([centerId, slotDate, slotStart])
+  @@index([city, slotDate])
+  @@map("ahc_slot")
 }
 
-model Picture {
-    id          String   @id @default(cuid())
-    name        String
-    title       String
-    description String?
-    imageUrl    String?
-    published   Boolean  @default(false)
-    likes       Int      @default(0)
-    views       Int      @default(0)
-    createdAt   DateTime @default(now())
-    updatedAt   DateTime @updatedAt
+model AhcAppointment {
+  id              String      @id @default(cuid())
+  employeeId      String
+  employee        AhcEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  subject         String // EMPLOYEE | SPOUSE
+  provider        String
+  slotId          String?
+  slot            AhcSlot?    @relation(fields: [slotId], references: [id], onDelete: SetNull)
+  deliveryMode    String
+  status          String // BOOKED | PENDING | COMPLETED | CANCELLED | RESCHEDULE_REQUESTED
+  bookedBy        String // HUMAN | AGENT | PROVIDER_FEED
+  appointmentDate DateTime?   @db.Date
+  slotStart       String?
+  isCamp          Boolean     @default(false)
+  reimbursementStatus String  @default("NOT_APPLICABLE")
+  reimbursementAmount Float?
+  createdAt       DateTime    @default(now())
 
-    @@map("picture")
+  @@index([employeeId])
+  @@map("ahc_appointment")
+}
+
+model AhcCompletionEvent {
+  id          String      @id @default(cuid())
+  employeeId  String
+  employee    AhcEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  source      String // PROVIDER_FEED | BILL_IDP | SSC_MAKER_CHECKER
+  provider    String?
+  completedOn DateTime    @db.Date
+  humanTouch  Boolean     @default(false)
+  confidence  Float?
+  createdAt   DateTime    @default(now())
+
+  @@index([employeeId])
+  @@map("ahc_completion_event")
+}
+
+model AhcEscalation {
+  id          String      @id @default(cuid())
+  employeeId  String
+  employee    AhcEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  level       String // T1 | T2 | T3 | T4
+  ownerRole   String
+  triggeredOn DateTime    @db.Date
+  resolvedAt  DateTime?
+
+  @@unique([employeeId, level])
+  @@map("ahc_escalation")
+}
+
+model AhcAgentMessage {
+  id         String      @id @default(cuid())
+  employeeId String
+  employee   AhcEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  channel    String // EMAIL | WHATSAPP
+  template   String
+  body       String
+  status     String // DRAFT | SENT_SIMULATED
+  createdAt  DateTime    @default(now())
+
+  @@index([employeeId])
+  @@map("ahc_agent_message")
+}
+
+model AhcBillDocument {
+  id          String       @id @default(cuid())
+  employeeId  String?
+  employee    AhcEmployee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  provider    String?
+  billDate    DateTime?    @db.Date
+  patientName String?
+  amount      Float?
+  confidence  Float
+  status      String // MATCHED | EXCEPTION
+  rawText     String
+  createdAt   DateTime     @default(now())
+
+  @@map("ahc_bill_document")
+}
+
+model AhcCampPlan {
+  id               String    @id @default(cuid())
+  siteName         String
+  city             String
+  pendingHeadcount Int
+  proposedCenter   String?
+  proposedDate     DateTime? @db.Date
+  odDays           Int       @default(1)
+  rationale        String
+  status           String    @default("PENDING_APPROVAL") // PENDING_APPROVAL | APPROVED | REJECTED
+  createdAt        DateTime  @default(now())
+
+  @@map("ahc_camp_plan")
+}
+
+model AhcAuditLog {
+  id        String   @id @default(cuid())
+  actor     String // user email, "agent" or "system"
+  action    String
+  subject   String?
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("ahc_audit_log")
+}
+
+/// Past check-ups (history) per employee or spouse, with report consent and reimbursement.
+model AhcCheckup {
+  id                     String      @id @default(cuid())
+  employeeId             String
+  employee               AhcEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  subject                String // EMPLOYEE | SPOUSE
+  year                   Int
+  performedOn            DateTime    @db.Date
+  provider               String
+  packageTier            String
+  reportAvailable        Boolean     @default(true)
+  reportConsentStatus    String // NOT_REQUESTED | REQUESTED | GRANTED | DENIED
+  reimbursementStatus    String // NOT_APPLICABLE | PENDING | SUBMITTED | APPROVED | PAID | REJECTED
+  reimbursementAmount    Float?
+  reimbursementUpdatedOn DateTime?   @db.Date
+
+  @@index([employeeId])
+  @@map("ahc_checkup")
+}
+
+model AhcCampRequest {
+  id         String      @id @default(cuid())
+  employeeId String
+  employee   AhcEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  city       String
+  locality   String
+  status     String      @default("OPEN") // OPEN | FULFILLED | CANCELLED
+  createdAt  DateTime    @default(now())
+
+  @@index([city, locality, status])
+  @@map("ahc_camp_request")
 }

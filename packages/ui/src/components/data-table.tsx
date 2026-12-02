@@ -142,7 +142,7 @@ export function DataTable<T extends object>({
   });
 
   return (
-    <div className={'rounded-lg border'}>
+    <div>
       <Table {...tableProps}>
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
