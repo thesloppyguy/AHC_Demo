@@ -22,9 +22,9 @@ from livekit.plugins import (
     ai_coustics,
 )
 
-logger = logging.getLogger("agent-ahc-faq-rescheduler")
+logger = logging.getLogger("agent-ahc-rescheduler")
 
-load_dotenv(".env.local")
+load_dotenv(".env")
 
 
 class DefaultAgent(Agent):
