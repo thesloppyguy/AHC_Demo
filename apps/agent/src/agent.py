@@ -145,7 +145,7 @@ Summarise in one sentence what is booked and the consent choice, ask if there is
                     mcp_server=mcp.MCPServerHTTP(
                         url="https://ahc.lokibots.ai/api/mcp/ahc",
                         headers={
-                            "Authorization": self._headers_templater.render("Bearer {{secrets.AHC_AGENT_API_KEY}}"),
+                            "Authorization": self._headers_templater.render("Bearer aSDIFGwiefu32B986R03298R76"),
                         },
                     ),
                 ),
@@ -153,8 +153,8 @@ Summarise in one sentence what is booked and the consent choice, ask if there is
         )
     async def on_enter(self):
         await self.session.generate_reply(
-            instructions=self._templater.render("""Greet {{metadata.first_name}} by first name as the AHC Assistant, and say in one short sentence that you can answer questions about the check-up, share their appointment details, or reschedule or cancel it."""),
-            allow_interruptions=True,
+            instructions=self._templater.render("""Greet {{metadata.first_name}} by first name as the AHC Assistant, and introduce yourself."""),
+            allow_interruptions=False,
         )
 
 
