@@ -1,0 +1,24 @@
+{
+	"name": "@repo/queue",
+	"version": "0.0.0",
+	"main": "./index.ts",
+	"types": "./index.ts",
+	"dependencies": {
+		"@repo/database": "workspace:*",
+		"@repo/logs": "workspace:*",
+		"bullmq": "^6.7.11",
+		"ioredis": "^6.1.1"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.2.4",
+		"@repo/tsconfig": "workspace:*",
+		"@types/node": "^24.6.0",
+		"dotenv-cli": "^11.1.0",
+		"tsx": "^4.21.0"
+	},
+	"scripts": {
+		"worker": "dotenv -c -e ../../.env -- tsx src/worker.ts",
+		"worker:dev": "dotenv -c -e ../../.env -- tsx watch src/worker.ts",
+		"type-check": "tsc --noEmit"
+	}
+}
