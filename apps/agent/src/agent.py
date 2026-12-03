@@ -22,7 +22,7 @@ from livekit.plugins import (
     ai_coustics,
 )
 
-logger = logging.getLogger("agent-ahc-rescheduler")
+logger = logging.getLogger("agent-ahc-scheduler")
 
 load_dotenv(".env")
 
@@ -175,7 +175,7 @@ class VariableTemplater:
 
 server = AgentServer()
 
-@server.rtc_session(agent_name="ahc-rescheduler")
+@server.rtc_session(agent_name="ahc-scheduler")
 async def entrypoint(ctx: JobContext):
     session = AgentSession(
         llm=inference.RealtimeModel(
