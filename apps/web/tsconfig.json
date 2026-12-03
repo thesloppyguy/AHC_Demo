@@ -10,13 +10,11 @@
 			"@constants": ["./constants/index.ts"],
 			"@constants/*": ["./constants/*"],
 			"@components/*": ["./components/*"],
-			"@marketing/*": ["./modules/marketing/*"],
 			"@saas/*": ["./modules/saas/*"],
 			"@i18n": ["./i18n"],
 			"@i18n/*": ["./i18n/*"],
 			"@hooks/*": ["./hooks/*"],
 			"@shared/*": ["./modules/shared/*"],
-			"content-collections": ["./.content-collections/generated"],
 			"@public/*": ["./public/*"]
 		}
 	},

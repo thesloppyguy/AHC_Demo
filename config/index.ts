@@ -82,15 +82,10 @@ export const config = {
 		defaultTheme: "light",
 		// the saas part of the application
 		saas: {
-			// whether the saas part should be enabled (otherwise all routes will be redirect to the marketing page)
+			// whether the saas part should be enabled (otherwise all routes will be redirected to the root)
 			enabled: true,
 			// whether the sidebar layout should be used
 			useSidebarLayout: true,
-		},
-		// the marketing part of the application
-		marketing: {
-			// whether the marketing features should be enabled (otherwise all routes will be redirect to the saas part)
-			enabled: false,
 		},
 	},
 	// Storage

@@ -49,9 +49,6 @@ export type Config = {
 			enabled: boolean;
 			useSidebarLayout: boolean;
 		};
-		marketing: {
-			enabled: boolean;
-		};
 	};
 	contactForm: {
 		enabled: boolean;

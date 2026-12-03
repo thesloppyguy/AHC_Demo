@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
-import { LocaleLink } from "../../../../i18n/routing";
 
 const plans = config.payments.plans as Config["payments"]["plans"];
 
@@ -268,10 +267,10 @@ export function PricingTable({
 												variant="destructive"
 												asChild
 											>
-												<LocaleLink href="/contact">
+												<a href={`mailto:${config.contactForm.to}`}>
 													<PhoneIcon className="mr-2 size-4" />
 													{t("pricing.contactSales")}
-												</LocaleLink>
+												</a>
 											</Button>
 										) : (
 											<Button

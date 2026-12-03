@@ -91,24 +91,6 @@ export const processStepsData = [
 
 export const teamMembers = [
 	{
-		quote: "Our vision is to revolutionize vertical industries by bridging the gap between cutting-edge AI and real-world operational needs.",
-		name: "Sai Yalla",
-		designation: "Co-Founder & CEO",
-		src: "/images/sai.jpeg",
-	},
-	{
-		quote: "Product excellence means building AI tools that are not just powerful, but deeply intuitive and tailored to the unique workflows of every industry.",
-		name: "Sandip Patel",
-		designation: "Co-Founder & CPO",
-		src: "/images/sandip.jpeg",
-	},
-	// {
-	// 	quote: "We ensure our AI implementations deliver measurable financial growth and operational efficiency, providing a clear path to sustainable scaling.",
-	// 	name: "Shipra Goyal",
-	// 	designation: "Co-Founder & CFO",
-	// 	src: "/images/shipra.jpeg",
-	// },
-	{
 		quote: "Strategic automation allows businesses to optimize their capital and focus on high-impact goals, while we handle the complexity of the AI backbone.",
 		name: "Sahil",
 		designation: "Co-Founder & CFO",

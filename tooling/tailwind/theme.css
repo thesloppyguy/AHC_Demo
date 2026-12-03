@@ -75,9 +75,6 @@
 		--highlight: #F27121;
 		--highlight-foreground: #ffffff;
 		--radius: 0.75rem;
-
-		/* fumadocs */
-		--fd-banner-height: 4.5rem;
 	}
 
 	.dark {
