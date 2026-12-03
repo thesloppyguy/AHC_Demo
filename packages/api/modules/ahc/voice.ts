@@ -46,18 +46,27 @@ export const voiceToken = protectedProcedure
 		const roomName = `ahc-${input.agent}-${context.user.id}-${Date.now().toString(36)}`;
 
 		// Context handed to the agent as dispatch metadata (job.metadata).
-		const metadata = JSON.stringify({
+		const baseMetadata = {
 			agent: input.agent,
 			userId: context.user.id,
 			email: context.user.email,
 			name: context.user.name,
 			employeeId: me?.employeeId ?? null,
+		};
+		const fullName = me?.fullName ?? context.user.name ?? "";
+		// Dispatch metadata feeds the agent prompt ({{metadata.first_name}} etc.).
+		// Address is PII, so it only goes to the agent, not the client-visible token.
+		const metadata = JSON.stringify({
+			...baseMetadata,
+			first_name: fullName.trim().split(/\s+/)[0] ?? "",
+			address: me?.address ?? null,
+			employee_id: me?.employeeId ?? null,
 		});
 
 		const at = new AccessToken(apiKey, apiSecret, {
 			identity: context.user.id,
 			name: context.user.name,
-			metadata,
+			metadata: JSON.stringify(baseMetadata),
 			ttl: "15m",
 		});
 		const grant: VideoGrant = {
