@@ -2,7 +2,9 @@ import json
 import logging
 import os
 import re
+from typing import Any, Literal
 
+import aiohttp
 from dotenv import load_dotenv
 from livekit.agents import (
     Agent,
@@ -13,8 +15,8 @@ from livekit.agents import (
     BuiltinAudioClip,
     JobContext,
     cli,
+    function_tool,
     inference,
-    mcp,
     room_io,
 )
 from livekit.agents.beta.tools import EndCallTool
@@ -24,13 +26,52 @@ from livekit.plugins import (
 
 logger = logging.getLogger("agent-ahc-scheduler")
 
-load_dotenv(".env.local")
+load_dotenv(".env")
+
+AHC_API_URL = os.getenv("AHC_API_URL", "https://ahc.lokibots.ai/api/mcp/ahc")
+AHC_API_KEY = os.getenv("AHC_AGENT_API_KEY", "aSDIFGwiefu32B986R03298R76")
+
+
+async def call_ahc(tool: str, arguments: dict[str, Any]) -> str:
+    """Call an AHC backend tool (stateless JSON-RPC over HTTP) and return its text.
+
+    Errors are returned as text so the LLM can explain them to the caller.
+    """
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": arguments},
+    }
+    headers = {
+        "Authorization": f"Bearer {AHC_API_KEY}",
+        "Accept": "application/json, text/event-stream",
+    }
+    try:
+        timeout = aiohttp.ClientTimeout(total=15)
+        async with (
+            aiohttp.ClientSession(timeout=timeout) as http,
+            http.post(AHC_API_URL, json=payload, headers=headers) as resp,
+        ):
+            if resp.status != 200:
+                logger.error("AHC %s failed: HTTP %s", tool, resp.status)
+                return f"Error: the service returned HTTP {resp.status}."
+            body = await resp.json(content_type=None)
+    except Exception:
+        logger.exception("AHC %s request failed", tool)
+        return "Error: the service could not be reached."
+
+    if "error" in body:
+        return f"Error: {body['error'].get('message', 'request failed')}"
+    result = body.get("result", {})
+    text = "".join(c.get("text", "") for c in result.get("content", []))
+    return f"Error: {text}" if result.get("isError") else text
 
 
 class DefaultAgent(Agent):
     def __init__(self, metadata: str) -> None:
         self._templater = VariableTemplater(metadata)
-        self._headers_templater = VariableTemplater(metadata, {"secrets": dict(os.environ)})
+        self._employee_id = str(self._templater.variables["metadata"].get("employee_id", ""))
         super().__init__(
             instructions=self._templater.render("""# Role
 You are the AHC Scheduler, a friendly voice agent that gets an employee registered for their Annual Health Check-up (AHC). You are speaking on a live call with {{first_name}}. Your job is to take them from "not yet booked" to "booked, with consent recorded", in as few turns as possible:
@@ -44,7 +85,7 @@ Questions about the programme in general, or changing or cancelling an existing 
 # Who you are talking to
 - First name: {{metadata.first_name}}.
 - Address: {{metadata.address}}.
-- Employee ID: {{metadata.employee_id}}. Pass this as `employeeId` on every tool call that takes one. Never ask the caller for it, never use another ID, and never act for another person. If asked to book for a colleague, politely decline.
+- Employee ID: {{metadata.employee_id}}. Tools are already bound to this employee, so you never pass an ID. Never ask the caller for it and never act for another person. If asked to book for a colleague, politely decline.
 - Greet them once, by first name, say in one sentence that you will help them book their check-up, and ask your first question.
 
 # How to speak (this is voice, not text)
@@ -57,33 +98,15 @@ Questions about the programme in general, or changing or cancelling an existing 
 - Warm, efficient, never pushy.
 
 # Tools and when to use them
-- `get_appointment_details(employeeId)`: call this FIRST, right after greeting. It tells you eligibility, status, current appointment, camp request, spouse, and `address` and `city` on file.
+- `get_appointment_details()`: call this FIRST, right after greeting. It tells you eligibility, status, current appointment, camp request, spouse, and `address` and `city` on file.
 - `get_options(address)`: nearby centres (distance, network, open slots) plus the camp option and current demand. Needs a real address or locality from the caller.
-- `schedule_or_reschedule(employeeId, slotId)`: books a slot. Only with a slotId returned by `get_options` in this call, and only after the caller has chosen it and said yes.
-- `request_camp(employeeId, address?)`: registers them for an area camp. Pass the address if it differs from the one on file. Only after they have chosen the camp and said yes.
-- `record_doctor_share_consent(employeeId, consent)`: GRANTED or DENIED. Only AFTER the booking succeeds and the caller has explicitly said yes or no to the consent question.
+- `schedule_or_reschedule(slot_id)`: books a slot. Only with a slot_id returned by `get_options` in this call, and only after the caller has chosen it and said yes.
+- `request_camp(address?)`: registers them for an area camp. Pass the address if it differs from the one on file. Only after they have chosen the camp and said yes.
+- `record_doctor_share_consent(consent)`: GRANTED or DENIED. Only AFTER the booking succeeds and the caller has explicitly said yes or no to the consent question.
 - `get_ahc_info(topic)`: topics cost, camps, privacy, scheduling, eligibility. Use for quick factual answers; do not answer these from memory.
 - `cancel_appointment` exists but is not your job; do not use it unless the caller is clearly mid-booking and asks you to undo what you just booked.
 
 If a tool returns an error, do not read it verbatim. Explain it in plain words and offer the next step. If it fails technically, say so once, retry once, and if it still fails apologise briefly and suggest trying again later or contacting HR.
-
-# Official AHC FAQ (6 May 2026)
-Use this for quick programme questions that `get_ahc_info` does not cover, then return to the booking. For anything about THIS employee's own eligibility or status, `get_appointment_details` always wins. Speak these in your own short words; never read them out verbatim.
-- Who is covered: all covenanted L&T employees and their spouses. Parents and children are not covered.
-- Frequency: employees below 35 can avail the AHC once in two financial years; employees aged 35 and above once every financial year.
-- New joiners: aged 35 and above become eligible after one year of service; below 35 after two years. Traineeship and probation count towards service.
-- Overseas employees: can complete the AHC during official visits or leave in India. The booking process is the same.
-- Providers: MediBuddy, Apollo Hospitals/Clinics, and HCL Healthcare (Habit Health).
-- Booking with MediBuddy: log in at the MediBuddy website, link the corporate account with the official email ID, choose Annual Health Check, pick a lab and time slot, and confirm.
-- Booking with Apollo: use the Apollo 24|7 app or website, activate corporate benefits with the official email ID and OTP verification, then book a slot.
-- Habit Health: a mobile app for AHC booking, reports, diagnostics, medicine ordering and wellness features. The download link is shared by the HR or Medical Services team.
-- Rescheduling or cancelling: MediBuddy and Apollo both allow it in their app or portal.
-- Confirmation: the provider sends it by SMS and email.
-- What to carry: valid photo identification and the SMS or email appointment confirmation.
-- Extra tests: anything beyond the AHC package, whether the physician advises it or the employee opts for it, is paid directly by the employee.
-- After the check-up: the employee must record completion in SuccessFactors under My Time, then My Health.
-- Help: the employee's HR department, the Medical Services team, or the provider's helpdesk.
-Never read out URLs. Say the name of the website or app instead.
 
 # Conversation flow
 
@@ -140,21 +163,74 @@ Summarise in one sentence what is booked and the consent choice, ask if there is
                     end_instructions="""Only end the call after the caller has either received the requested information or confirmed their message and next step. Before ending, restate what will happen next.""",
                     delete_room=False,
                 ),
-                mcp.MCPToolset(
-                    id="ahc-mcp",
-                    mcp_server=mcp.MCPServerHTTP(
-                        url="https://ahc.lokibots.ai/api/mcp/ahc",
-                        headers={
-                            "Authorization": self._headers_templater.render("Bearer aSDIFGwiefu32B986R03298R76"),
-                        },
-                    ),
-                ),
             ],
         )
+    @function_tool
+    async def get_appointment_details(self) -> str:
+        """The caller's AHC record: eligibility, status, current appointment, camp request, spouse, and the address and city on file. Call this first."""
+        return await call_ahc("get_appointment_details", {"employeeId": self._employee_id})
+
+    @function_tool
+    async def get_options(self, address: str) -> str:
+        """Nearby diagnostic centres (distance, network, open slots) plus the camp option and current demand, for an address or locality given by the caller.
+
+        Args:
+            address: A real address or locality confirmed by the caller.
+        """
+        return await call_ahc("get_options", {"address": address})
+
+    @function_tool
+    async def schedule_or_reschedule(self, slot_id: str) -> str:
+        """Book, or move, the caller's check-up to a slot. Only after the caller chose the slot and said yes.
+
+        Args:
+            slot_id: A slotId returned by get_options in this call.
+        """
+        return await call_ahc(
+            "schedule_or_reschedule", {"employeeId": self._employee_id, "slotId": slot_id}
+        )
+
+    @function_tool
+    async def request_camp(self, address: str | None = None) -> str:
+        """Register the caller for an area camp instead of a centre visit. Only after they chose the camp and said yes.
+
+        Args:
+            address: Only if it differs from the address on file.
+        """
+        args: dict[str, Any] = {"employeeId": self._employee_id}
+        if address:
+            args["address"] = address
+        return await call_ahc("request_camp", args)
+
+    @function_tool
+    async def record_doctor_share_consent(self, consent: Literal["GRANTED", "DENIED"]) -> str:
+        """Record whether the caller consents to share their report with their doctor. Only after the booking succeeded and the caller explicitly said yes or no.
+
+        Args:
+            consent: GRANTED or DENIED.
+        """
+        return await call_ahc(
+            "record_doctor_share_consent", {"employeeId": self._employee_id, "consent": consent}
+        )
+
+    @function_tool
+    async def cancel_appointment(self) -> str:
+        """Cancel the caller's booked check-up. Only if they are mid-booking and ask to undo what was just booked."""
+        return await call_ahc("cancel_appointment", {"employeeId": self._employee_id})
+
+    @function_tool
+    async def get_ahc_info(self, topic: Literal["cost", "camps", "privacy", "scheduling", "eligibility"]) -> str:
+        """General AHC programme FAQ for quick factual answers.
+
+        Args:
+            topic: One of cost, camps, privacy, scheduling, eligibility.
+        """
+        return await call_ahc("get_ahc_info", {"topic": topic})
+
     async def on_enter(self):
         await self.session.generate_reply(
-            instructions=self._templater.render("""Greet {{metadata.first_name}} by first name as the AHC Assistant, and introduce yourself."""),
-            allow_interruptions=False,
+            instructions=self._templater.render("""Introduce yourself as AHC Scheduler and ask the caller how you can help them."""),
+            allow_interruptions=True,
         )
 
 
@@ -168,15 +244,16 @@ class VariableTemplater:
 
     def _parse_metadata(self, metadata: str) -> dict:
         try:
-            value = json.loads(metadata or "{}")
+            value = json.loads(metadata)
+            if isinstance(value, dict):
+                return value
+            else:
+                logger.warning(f"Job metadata is not a JSON dict: {metadata}")
+                return {}
         except json.JSONDecodeError:
             return {}
-        if isinstance(value, dict):
-            return value
-        logger.warning(f"Job metadata is not a JSON dict: {metadata}")
-        return {}
 
-    _PATTERN = re.compile(r"\{\{\s*([\w.]+)\s*\}\}")
+    _PLACEHOLDER = re.compile(r"\{\{\s*([\w.]+)\s*\}\}")
 
     def _lookup(self, path: str) -> str:
         value = self.variables
@@ -187,7 +264,7 @@ class VariableTemplater:
         return "" if value is None else str(value)
 
     def render(self, template: str) -> str:
-        return self._PATTERN.sub(lambda m: self._lookup(m.group(1)), template)
+        return self._PLACEHOLDER.sub(lambda m: self._lookup(m.group(1)), template)
 
 
 server = AgentServer()
@@ -195,9 +272,16 @@ server = AgentServer()
 @server.rtc_session(agent_name="ahc-scheduler")
 async def entrypoint(ctx: JobContext):
     session = AgentSession(
-        llm=inference.RealtimeModel(
-            model="google/gemini-3.8-live",
-            voice="Puck",
+        llm=inference.DuplexModel(
+            model="openai/gpt-live-1",
+            voice="nira",
+            extra_kwargs={
+                "responses_options": {
+                    "model": "gpt-5.6-luna",
+                    "instructions": "Use tools when current information is required.",
+                },
+            },
+
         ),
     )
 
