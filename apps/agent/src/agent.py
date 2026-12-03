@@ -1,8 +1,8 @@
 import json
 import logging
 import os
+import re
 
-import handlebars
 from dotenv import load_dotenv
 from livekit.agents import (
     Agent,
@@ -147,8 +147,6 @@ class VariableTemplater:
         }
         if additional:
             self.variables.update(additional)
-        self._cache = {}
-        self._compiler = handlebars.Compiler()
 
     def _parse_metadata(self, metadata: str) -> dict:
         try:
@@ -161,14 +159,18 @@ class VariableTemplater:
         except json.JSONDecodeError:
             return {}
 
-    def _compile(self, template: str):
-        if template in self._cache:
-            return self._cache[template]
-        self._cache[template] = self._compiler.compile(template)
-        return self._cache[template]
+    _PLACEHOLDER = re.compile(r"\{\{\s*([\w.]+)\s*\}\}")
 
-    def render(self, template: str):
-        return self._compile(template)(self.variables)
+    def _lookup(self, path: str) -> str:
+        value = self.variables
+        for key in path.split("."):
+            if not isinstance(value, dict) or key not in value:
+                return ""
+            value = value[key]
+        return "" if value is None else str(value)
+
+    def render(self, template: str) -> str:
+        return self._PLACEHOLDER.sub(lambda m: self._lookup(m.group(1)), template)
 
 
 server = AgentServer()
