@@ -87,4 +87,7 @@ USER appuser
 # Run the AgentServer using UV
 # UV will activate the virtual environment and run the agent.
 # The "start" command tells the AgentServer to connect to LiveKit and begin waiting for jobs.
-CMD ["uv", "run", "src/agent.py", "start"]
+# AGENT_FILE selects which entrypoint in src/ to run (default: agent.py), so one
+# image definition can back several agents. Set it as a LiveKit secret.
+ENV AGENT_FILE=agent.py
+CMD ["sh", "-c", "exec uv run src/${AGENT_FILE} start"]
