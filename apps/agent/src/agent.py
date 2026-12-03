@@ -192,7 +192,7 @@ class VariableTemplater:
 
 server = AgentServer()
 
-@server.rtc_session(agent_name="ahc-faq-rescheduler")
+@server.rtc_session(agent_name="ahc-scheduler")
 async def entrypoint(ctx: JobContext):
     session = AgentSession(
         llm=inference.RealtimeModel(
