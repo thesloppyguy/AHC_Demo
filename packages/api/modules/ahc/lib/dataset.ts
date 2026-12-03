@@ -188,7 +188,7 @@ export function mulberry32(seed: number): () => number {
 
 /** Logins that map to a seeded employee record (demo). */
 const LOGIN_EMAILS: Record<string, string> = {
-	"EMP-1101": "sahil@lokibots.com",
+	"EMP-1101": "demo@lokibots.com",
 	"EMP-1102": "demo@lokibots.com",
 };
 
