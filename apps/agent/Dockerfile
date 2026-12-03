@@ -89,5 +89,4 @@ USER appuser
 # The "start" command tells the AgentServer to connect to LiveKit and begin waiting for jobs.
 # AGENT_FILE selects which entrypoint in src/ to run (default: agent.py), so one
 # image definition can back several agents. Set it as a LiveKit secret.
-ENV AGENT_FILE=agent.py
-CMD ["sh", "-c", "exec uv run src/${AGENT_FILE} start"]
+CMD ["sh", "-c", "exec uv run src/agent_faq.py start"]
