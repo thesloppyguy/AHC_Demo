@@ -4,7 +4,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
 import { Skeleton } from "@repo/ui/skeleton";
 import { orpc } from "@shared/lib/orpc-query-utils";
 import { useQuery } from "@tanstack/react-query";
-import { CurrentCycleCard } from "./CurrentCycleCard";
 import { MyHistoryTable } from "./MyHistoryTable";
 
 export function MyCheckups() {
@@ -19,10 +18,27 @@ export function MyCheckups() {
 	}
 	return (
 		<div className="space-y-6">
-			<CurrentCycleCard me={me} />
 			<Card>
 				<CardHeader>
-					<CardTitle>History, reports and reimbursement</CardTitle>
+					<CardTitle>Latest check-up</CardTitle>
+				</CardHeader>
+				<CardContent className="text-sm">
+					{me.latestAppointment ? (
+						<p>
+							{me.latestAppointment.date} ·{" "}
+							{me.latestAppointment.hospitalName} ·{" "}
+							{me.latestAppointment.city}
+						</p>
+					) : (
+						<p className="text-foreground/60">
+							No AHC history synced yet.
+						</p>
+					)}
+				</CardContent>
+			</Card>
+			<Card>
+				<CardHeader>
+					<CardTitle>Previous check-ups</CardTitle>
 				</CardHeader>
 				<CardContent>
 					<MyHistoryTable rows={me.history} />

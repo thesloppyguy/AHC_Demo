@@ -101,12 +101,33 @@ Recurring jobs take no input (`data` is `{}`), so declare them as `Record<string
 
 Handlers run in the worker process, not in Next.js. They can import `@repo/database` and other workspace packages, but not anything that depends on a request context (cookies, headers).
 
+### Employee sync
+
+`employee-sync` pulls:
+1. Myzone employee master per IC (SAP CPI `AHCAPI`)
+2. AHC dashboard history (Azure APIM `getAHCDashboard`) into `AhcAppointment`
+
+Both HTTP calls use **retry-until-success** with exponential backoff (`AHC_SYNC_RETRY_BASE_MS` / `AHC_SYNC_RETRY_MAX_MS`). Each attempt and outcome is written to `AhcAuditLog` and shown on Company Overview → Worker audit trail.
+
 ## How it fits together
 
-| Queue       | Used for                          | Worker concurrency |
-| ----------- | --------------------------------- | ------------------ |
-| `scheduled` | cron jobs from `SCHEDULES`        | 1                  |
-| `tasks`     | ad-hoc jobs from `enqueue()`      | 5                  |
+| Queue            | Used for                                      | Worker concurrency              |
+| ---------------- | --------------------------------------------- | ------------------------------- |
+| `scheduled`      | cron jobs from `SCHEDULES`                    | 1                               |
+| `tasks`          | ad-hoc jobs from `enqueue()`                  | 5                               |
+| `outbound-calls` | LiveKit SIP dials for eligible employees      | `OUTBOUND_MAX_CONCURRENT_CALLS` |
+
+### Outbound calls
+
+Calling window: **10:00–20:00 Asia/Kolkata** (`OUTBOUND_WINDOW_START_HOUR` / `OUTBOUND_WINDOW_END_HOUR`).
+
+1. `schedule-outbound-calls` (weekdays 09:55) adds eligible employees to `AhcOutboundQueueItem` (durable queue).
+2. `dispatch-outbound-queue` (every minute 10–19 IST) releases `PENDING` items into the dial worker, paced by CPS and capped by concurrency.
+3. `outbound-call` creates a LiveKit room, dispatches `LIVEKIT_AGENT_OUTBOUND`, and dials via `LIVEKIT_SIP_OUTBOUND_TRUNK_ID`. Skips paused/cancelled items; defers outside the window.
+
+Admin UI: `/app/ahc/outbound-queue` — list, manual add, pause, unpause, remove.
+
+Eligibility (Myzone master): dialable phone, not in 12‑month cooldown after last AHC, tenure ≥ 12 months (or age ≥ 40 outside cooldown). Manual add can `force` past eligibility.
 
 Defaults (in `queues.ts`): 3 attempts with exponential backoff starting at 5s. Completed jobs are kept for 24h and failed jobs for 7 days. A job whose name has no entry in the `handlers` map fails with `No handler for job "<name>"`.
 

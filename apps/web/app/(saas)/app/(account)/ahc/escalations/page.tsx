@@ -1,10 +1,12 @@
-import { EscalationList } from "@saas/ahc/components/EscalationList";
-import { getSession } from "@saas/auth/lib/server";
-import { redirect } from "next/navigation";
+import { Card, CardContent } from "@repo/ui/card";
 
-export default async function Page() {
-	const session = await getSession();
-	if (!session) redirect("/auth/login");
-	if (session.user?.role !== "admin") redirect("/app/ahc");
-	return <EscalationList />;
+export default function EscalationsPage() {
+	return (
+		<Card>
+			<CardContent className="p-6 text-sm">
+				Escalations are unavailable while the app runs on the
+				employee-master schema.
+			</CardContent>
+		</Card>
+	);
 }

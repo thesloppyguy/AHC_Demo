@@ -388,6 +388,9 @@ importers:
       '@repo/payments':
         specifier: workspace:*
         version: link:../payments
+      '@repo/queue':
+        specifier: workspace:*
+        version: link:../queue
       '@repo/storage':
         specifier: workspace:*
         version: link:../storage
@@ -662,6 +665,9 @@ importers:
       ioredis:
         specifier: ^6.1.1
         version: 6.1.1
+      livekit-server-sdk:
+        specifier: ^2.20.1
+        version: 2.20.1
     devDependencies:
       '@biomejs/biome':
         specifier: 2.2.4

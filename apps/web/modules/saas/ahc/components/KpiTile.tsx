@@ -1,5 +1,4 @@
-import { Badge } from "@repo/ui/badge";
-import { Card, CardContent } from "@repo/ui/card";
+import type { LucideIcon } from "lucide-react";
 
 export type KpiTag =
 	| "Baseline"
@@ -8,43 +7,58 @@ export type KpiTag =
 	| "Target"
 	| "Calculated";
 
-/** One headline number with its label, a short explanation and how it was derived. */
+/** Workforce-pulse style KPI: icon, uppercase label, value, hint, optional bar. */
 export function KpiTile({
 	label,
 	value,
-	hint,
-	tag,
+	icon: Icon,
 	tone,
+	progress,
 }: {
 	label: string;
 	value: string;
-	hint: string;
-	tag: KpiTag;
+	icon: LucideIcon;
+	tag?: KpiTag;
 	/** Optional status colour for the value (never colour-only: the hint explains it). */
 	tone?: "good" | "warn" | "bad";
+	/** Optional 0–100 fill shown as an accent progress bar. */
+	progress?: number;
 }) {
 	const toneClass =
 		tone === "good"
-			? "text-emerald-700 dark:text-emerald-300"
+			? "text-emerald-600 dark:text-emerald-400"
 			: tone === "warn"
-				? "text-amber-700 dark:text-amber-300"
+				? "text-amber-600 dark:text-amber-400"
 				: tone === "bad"
-					? "text-red-700 dark:text-red-300"
-					: "";
+					? "text-rose-600 dark:text-rose-400"
+					: "text-foreground";
+
+	const clamped =
+		typeof progress === "number"
+			? Math.max(0, Math.min(100, progress))
+			: null;
+
 	return (
-		<Card>
-			<CardContent className="space-y-1 pt-6">
-				<div className="flex items-center justify-between gap-2">
-					<span className="text-muted-foreground text-sm">
-						{label}
-					</span>
-					<Badge variant="outline">{tag}</Badge>
+		<div className="flex h-full flex-col rounded-2xl border border-border/80 bg-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+			<div className="mb-4 flex size-9 items-center justify-center rounded-full bg-[rgba(240,106,37,0.12)] text-[#e85d1c]">
+				<Icon className="size-4" strokeWidth={2.25} aria-hidden />
+			</div>
+			<div className="mb-2 font-medium text-[11px] text-[#e85d1c]/uppercase tracking-[0.14em]">
+				{label}
+			</div>
+			<div
+				className={`font-semibold text-3xl tracking-tight tabular-nums ${toneClass}`}
+			>
+				{value}
+			</div>
+			{clamped !== null ? (
+				<div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[rgba(240,106,37,0.12)]">
+					<div
+						className="h-full rounded-full bg-[#e85d1c] transition-[width] duration-500 ease-out"
+						style={{ width: `${clamped}%` }}
+					/>
 				</div>
-				<div className={`font-semibold text-3xl ${toneClass}`}>
-					{value}
-				</div>
-				<div className="text-muted-foreground text-xs">{hint}</div>
-			</CardContent>
-		</Card>
+			) : null}
+		</div>
 	);
 }

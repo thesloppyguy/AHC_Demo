@@ -7,9 +7,9 @@ import { UserMenu } from "@saas/shared/components/UserMenu";
 import { Logo } from "@shared/components/Logo";
 import {
 	BuildingIcon,
-	ClipboardCheckIcon,
 	FlaskConicalIcon,
 	HeartPulseIcon,
+	PhoneCallIcon,
 	StethoscopeIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -35,25 +35,27 @@ export function NavBar() {
 					},
 				]
 			: []),
-		{
-			label: "My Health",
-			href: "/app/ahc",
-			icon: HeartPulseIcon,
-			isActive: pathname === "/app/ahc",
-		},
-		{
-			label: "Health Checkup",
-			href: "/app/ahc/checkup",
-			icon: StethoscopeIcon,
-			isActive: pathname.startsWith("/app/ahc/checkup"),
-		},
+		// {
+		// 	label: "My Health",
+		// 	href: "/app/ahc",
+		// 	icon: HeartPulseIcon,
+		// 	isActive: pathname === "/app/ahc",
+		// },
 		...(isAdmin
 			? [
 					{
-						label: "Approvals",
-						href: "/app/ahc/approvals",
-						icon: ClipboardCheckIcon,
-						isActive: pathname.startsWith("/app/ahc/approvals"),
+						label: "Employees",
+						href: "/app/ahc/checkup",
+						icon: StethoscopeIcon,
+						isActive: pathname.startsWith("/app/ahc/checkup"),
+					},
+					{
+						label: "Outbound Queue",
+						href: "/app/ahc/outbound-queue",
+						icon: PhoneCallIcon,
+						isActive: pathname.startsWith(
+							"/app/ahc/outbound-queue",
+						),
 					},
 				]
 			: []),

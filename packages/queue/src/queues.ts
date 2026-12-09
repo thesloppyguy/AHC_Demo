@@ -1,9 +1,25 @@
 import { type JobsOptions, Queue } from "bullmq";
 import { getConnection } from "./connection";
+import { outboundMaxConcurrentCalls } from "./lib/outbound-config";
 
 /** Payload type for every job, keyed by job name. Add new jobs here. */
 export interface JobPayloads {
 	"daily-housekeeping": Record<string, never>;
+	"employee-sync": { ics?: string[] };
+	"schedule-outbound-calls": {
+		ics?: string[];
+		limit?: number;
+	};
+	"dispatch-outbound-queue": Record<string, never>;
+	"outbound-call": {
+		queueItemId: string;
+		employeeId: string;
+		username: string;
+		email: string | null;
+		phoneE164: string;
+		eligibilityReason: string;
+		baseLocationDescription?: string | null;
+	};
 	"send-email": { to: string; subject: string; body: string };
 }
 
@@ -15,6 +31,8 @@ export const QUEUES = {
 	scheduled: "scheduled",
 	/** Ad-hoc jobs enqueued by application code. */
 	tasks: "tasks",
+	/** Outbound SIP dials — concurrency = OUTBOUND_MAX_CONCURRENT_CALLS. */
+	outboundCalls: "outbound-calls",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -47,6 +65,35 @@ export function enqueue<N extends JobName>(
 	opts?: JobsOptions,
 ) {
 	return getQueue(QUEUES.tasks).add(name, data, opts);
+}
+
+/** Enqueue a single outbound dial onto the rate/concurrency-limited queue. */
+export function enqueueOutboundCall(
+	data: JobPayloads["outbound-call"],
+	opts?: JobsOptions,
+) {
+	return getQueue(QUEUES.outboundCalls).add("outbound-call", data, opts);
+}
+
+/** Best-effort removal of a queued/delayed outbound dial job. */
+export async function removeOutboundCallJob(jobId: string | null | undefined) {
+	if (!jobId) return false;
+	const job = await getQueue(QUEUES.outboundCalls).getJob(jobId);
+	if (!job) return false;
+	await job.remove();
+	return true;
+}
+
+/** Enqueue a campaign that selects eligible employees into the durable queue. */
+export function enqueueOutboundCampaign(
+	data: JobPayloads["schedule-outbound-calls"] = {},
+	opts?: JobsOptions,
+) {
+	return getQueue(QUEUES.tasks).add("schedule-outbound-calls", data, opts);
+}
+
+export function outboundWorkerConcurrency(): number {
+	return outboundMaxConcurrentCalls();
 }
 
 export async function closeQueues() {

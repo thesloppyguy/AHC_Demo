@@ -55,11 +55,10 @@ export const voiceToken = protectedProcedure
 		};
 		const fullName = me?.fullName ?? context.user.name ?? "";
 		// Dispatch metadata feeds the agent prompt ({{metadata.first_name}} etc.).
-		// Address is PII, so it only goes to the agent, not the client-visible token.
 		const metadata = JSON.stringify({
 			...baseMetadata,
 			first_name: fullName.trim().split(/\s+/)[0] ?? "",
-			address: me?.address ?? null,
+			address: me?.baseLocationDescription ?? null,
 			employee_id: me?.employeeId ?? null,
 		});
 

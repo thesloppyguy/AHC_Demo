@@ -1,10 +1,12 @@
-import { ExceptionsQueue } from "@saas/ahc/components/ExceptionsQueue";
-import { getSession } from "@saas/auth/lib/server";
-import { redirect } from "next/navigation";
+import { Card, CardContent } from "@repo/ui/card";
 
-export default async function Page() {
-	const session = await getSession();
-	if (!session) redirect("/auth/login");
-	if (session.user?.role !== "admin") redirect("/app/ahc");
-	return <ExceptionsQueue />;
+export default function ExceptionsPage() {
+	return (
+		<Card>
+			<CardContent className="p-6 text-sm">
+				Exception queues are unavailable while the app runs on the
+				employee-master schema.
+			</CardContent>
+		</Card>
+	);
 }

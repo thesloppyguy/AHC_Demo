@@ -7,7 +7,8 @@
 		"@repo/database": "workspace:*",
 		"@repo/logs": "workspace:*",
 		"bullmq": "^6.7.11",
-		"ioredis": "^6.1.1"
+		"ioredis": "^6.1.1",
+		"livekit-server-sdk": "^2.20.1"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.2.4",
@@ -17,8 +18,8 @@
 		"tsx": "^4.21.0"
 	},
 	"scripts": {
-		"worker": "dotenv -c -e ../../.env -- tsx src/worker.ts",
-		"worker:dev": "dotenv -c -e ../../.env -- tsx watch src/worker.ts",
+		"worker": "dotenv -c -e ../../.env.local -- tsx src/worker.ts",
+		"worker:dev": "dotenv -c -e ../../.env.local -- tsx watch src/worker.ts",
 		"type-check": "tsc --noEmit"
 	}
 }

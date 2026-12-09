@@ -1,22 +1,13 @@
 "use client";
 
-import { Badge } from "@repo/ui/badge";
-import { Button } from "@repo/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
 import { Skeleton } from "@repo/ui/skeleton";
 import { orpc } from "@shared/lib/orpc-query-utils";
 import { useQuery } from "@tanstack/react-query";
-import { ReceiptIcon } from "lucide-react";
-import { useState } from "react";
-import { eligibilityLabel, packageLabel } from "./ahc-ui";
-import { BillUploadDialog } from "./BillUploadDialog";
-import { ComplianceBanner } from "./ComplianceBanner";
-import { CurrentCycleCard } from "./CurrentCycleCard";
 import { MyHistoryTable } from "./MyHistoryTable";
 
 export function MyHealthDashboard() {
 	const { data: me, isLoading } = useQuery(orpc.ahc.me.get.queryOptions());
-	const [claimOpen, setClaimOpen] = useState(false);
 
 	if (isLoading) return <Skeleton className="h-64 w-full" />;
 	if (!me) {
@@ -39,20 +30,13 @@ export function MyHealthDashboard() {
 	return (
 		<div className="space-y-6">
 			<div className="flex items-center justify-between gap-4">
-				<h1 className="font-semibold text-2xl">My Health</h1>
-				{me.isEligible && me.status !== "COMPLETED" && (
-					<Button
-						variant="outline"
-						onClick={() => setClaimOpen(true)}
-					>
-						{/* <ReceiptIcon className="size-4" /> */}
-						Claim
-					</Button>
-				)}
+				<div>
+					<h1 className="font-semibold text-2xl">{me.fullName}</h1>
+					<p className="text-foreground/60 text-sm">
+						{me.employeeId} · {me.icDescription} ({me.ic})
+					</p>
+				</div>
 			</div>
-			<BillUploadDialog open={claimOpen} onOpenChange={setClaimOpen} />
-
-			<ComplianceBanner statutory={me.isStatutory40Plus} />
 
 			<div className="grid gap-4 md:grid-cols-2">
 				<Card>
@@ -60,40 +44,64 @@ export function MyHealthDashboard() {
 						<CardTitle>My Profile</CardTitle>
 					</CardHeader>
 					<CardContent className="text-sm">
-						<Row k="Department" v={`${me.department} · ${me.ic}`} />
-						<Row k="Location" v={me.address ?? me.city} />
-						<Row k="Age" v={me.age} />
+						<Row k="Email" v={me.email ?? "-"} />
+						<Row k="Phone" v={me.phoneNumber || "-"} />
+						<Row k="Age / gender" v={`${me.age} / ${me.gender}`} />
+						<Row k="IC" v={`${me.icDescription} (${me.ic})`} />
+						<Row
+							k="SBG"
+							v={`${me.sbgDescription || me.sbg} (${me.sbg})`}
+						/>
+						<Row
+							k="Business unit"
+							v={`${me.businessUnitDescription} (${me.businessUnit})`}
+						/>
+						<Row
+							k="Base location"
+							v={`${me.baseLocationDescription} (${me.baseLocation})`}
+						/>
+						<Row k="Grade" v={`${me.grade} · ${me.payGrade}`} />
+						<Row k="HR manager" v={me.hrmanagerName ?? "-"} />
+						<Row k="Hired" v={me.hireDate ?? "-"} />
 						<Row
 							k="Last check-up"
 							v={me.lastCheckupDate ?? "None on record"}
 						/>
-						<Row
-							k="Eligibility"
-							v={
-								<span className="flex items-center gap-2">
-									{me.isEligible
-										? "Eligible"
-										: "Not eligible"}
-									{me.isStatutory40Plus && (
-										<Badge>Statutory 40+</Badge>
-									)}
-								</span>
-							}
-						/>
-						<Row
-							k="Reason"
-							v={eligibilityLabel(me.eligibilityRule)}
-						/>
-						<Row k="Package" v={packageLabel(me.packageTier)} />
-						{me.spouse && (
-							<Row
-								k="Spouse"
-								v={`${me.spouse.name}, ${me.spouse.age} (${me.spouse.eligible ? "eligible" : "not eligible"})`}
-							/>
+					</CardContent>
+				</Card>
+
+				<Card>
+					<CardHeader>
+						<CardTitle>Latest AHC</CardTitle>
+					</CardHeader>
+					<CardContent className="text-sm">
+						{me.latestAppointment ? (
+							<>
+								<Row
+									k="Date"
+									v={me.latestAppointment.date ?? "-"}
+								/>
+								<Row
+									k="Hospital"
+									v={me.latestAppointment.hospitalName}
+								/>
+								<Row k="City" v={me.latestAppointment.city} />
+								<Row
+									k="Done for"
+									v={me.latestAppointment.ahcDoneFor}
+								/>
+								<Row
+									k="Source"
+									v={me.latestAppointment.source}
+								/>
+							</>
+						) : (
+							<p className="text-foreground/60">
+								No AHC history synced yet.
+							</p>
 						)}
 					</CardContent>
 				</Card>
-				<CurrentCycleCard me={me} />
 			</div>
 
 			<Card>

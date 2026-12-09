@@ -18,9 +18,9 @@
 	"name": "@repo/database",
 	"scripts": {
 		"generate": "prisma generate --no-hints --schema=./prisma/schema.prisma",
-		"push": "dotenv -c -e ../../.env -- prisma db push --skip-generate --schema=./prisma/schema.prisma",
-		"migrate": "dotenv -c -e ../../.env -- prisma migrate dev --schema=./prisma/schema.prisma",
-		"studio": "dotenv -c -e ../../.env -- prisma studio --schema=./prisma/schema.prisma",
+		"push": "dotenv -e ../../.env.local -- prisma db push --skip-generate --accept-data-loss --schema=./prisma/schema.prisma",
+		"migrate": "dotenv -e ../../.env.local -- prisma migrate dev --schema=./prisma/schema.prisma",
+		"studio": "dotenv -e ../../.env.local -- prisma studio --schema=./prisma/schema.prisma",
 		"type-check": "tsc --noEmit"
 	},
 	"types": "./**/.tsx",

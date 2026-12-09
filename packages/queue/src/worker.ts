@@ -2,12 +2,25 @@ import { logger } from "@repo/logs";
 import { type Job, Worker } from "bullmq";
 import { closeConnection, getConnection } from "./connection";
 import { dailyHousekeeping } from "./jobs/daily-housekeeping";
+import { dispatchOutboundQueue } from "./jobs/dispatch-outbound-queue";
+import { employeeSync } from "./jobs/employee-sync";
+import { outboundCall } from "./jobs/outbound-call";
+import { scheduleOutboundCalls } from "./jobs/schedule-outbound-calls";
 import { sendEmail } from "./jobs/send-email";
-import { closeQueues, QUEUES, type QueueName } from "./queues";
+import {
+	closeQueues,
+	outboundWorkerConcurrency,
+	QUEUES,
+	type QueueName,
+} from "./queues";
 import { registerSchedules } from "./schedules";
 
 const handlers: Record<string, (job: Job<any>) => Promise<void>> = {
 	"daily-housekeeping": dailyHousekeeping,
+	"employee-sync": employeeSync,
+	"schedule-outbound-calls": scheduleOutboundCalls,
+	"dispatch-outbound-queue": dispatchOutboundQueue,
+	"outbound-call": outboundCall,
 	"send-email": sendEmail,
 };
 
@@ -40,11 +53,15 @@ function createWorker(queue: QueueName, concurrency: number) {
 async function main() {
 	await registerSchedules();
 
+	const outboundConcurrency = outboundWorkerConcurrency();
 	const workers = [
 		createWorker(QUEUES.scheduled, 1),
 		createWorker(QUEUES.tasks, 5),
+		createWorker(QUEUES.outboundCalls, outboundConcurrency),
 	];
-	logger.info("[queue] workers started");
+	logger.info(
+		`[queue] workers started (outbound concurrency=${outboundConcurrency})`,
+	);
 
 	const shutdown = async () => {
 		logger.info("[queue] shutting down");
