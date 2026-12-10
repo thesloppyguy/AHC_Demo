@@ -5,6 +5,7 @@ export {
 	normalizePhoneNumber,
 } from "./src/lib/eligibility";
 export {
+	outboundAgentName,
 	outboundMaxConcurrentCalls,
 	outboundMaxCps,
 } from "./src/lib/outbound-config";

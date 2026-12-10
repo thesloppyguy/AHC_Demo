@@ -1,60 +1,55 @@
 import { ORPCError, type } from "@orpc/server";
+import { createAhcAuditLog } from "@repo/database";
+import { normalizePhoneNumber, outboundAgentName } from "@repo/queue";
 import {
 	AccessToken,
+	AgentDispatchClient,
 	RoomAgentDispatch,
 	RoomConfiguration,
+	RoomServiceClient,
 	type VideoGrant,
 } from "livekit-server-sdk";
 import { protectedProcedure } from "../../orpc/procedures";
 import { getPersonByEmail } from "./people";
 
-/**
- * The two voice agents are deployed separately; we only need their registered
- * names (`agent_name` in the LiveKit worker) to dispatch them into a room.
- */
-export const VOICE_AGENTS = {
-	faq: process.env.LIVEKIT_AGENT_FAQ || "ahc-faq-rescheduler",
-	scheduler: process.env.LIVEKIT_AGENT_SCHEDULER || "ahc-scheduler",
-} as const;
+function requireLiveKitConfig() {
+	const url = process.env.LIVEKIT_URL?.trim();
+	const apiKey = process.env.LIVEKIT_API_KEY?.trim();
+	const apiSecret = process.env.LIVEKIT_API_SECRET?.trim();
+	if (!(url && apiKey && apiSecret)) {
+		throw new ORPCError("INTERNAL_SERVER_ERROR", {
+			message: "LiveKit is not configured on the server.",
+		});
+	}
+	return { url, apiKey, apiSecret };
+}
 
-export type VoiceAgentKey = keyof typeof VOICE_AGENTS;
+function livekitHttpUrl(url: string) {
+	return url.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
+}
 
 export const voiceToken = protectedProcedure
 	.route({
 		method: "POST",
 		path: "/ahc/voice/token",
 		tags: ["AHC"],
-		summary: "LiveKit join token for an AHC voice agent",
+		summary: "LiveKit join token for the AHC helper voice agent",
 	})
-	.input(type<{ agent: VoiceAgentKey }>())
-	.handler(async ({ input, context }) => {
-		const agentName = VOICE_AGENTS[input.agent];
-		if (!agentName) {
-			throw new ORPCError("BAD_REQUEST", { message: "Unknown agent" });
-		}
-
-		const url = process.env.LIVEKIT_URL;
-		const apiKey = process.env.LIVEKIT_API_KEY;
-		const apiSecret = process.env.LIVEKIT_API_SECRET;
-		if (!(url && apiKey && apiSecret)) {
-			throw new ORPCError("INTERNAL_SERVER_ERROR", {
-				message: "LiveKit is not configured on the server.",
-			});
-		}
+	.handler(async ({ context }) => {
+		const { url, apiKey, apiSecret } = requireLiveKitConfig();
+		const agentName = outboundAgentName();
 
 		const me = await getPersonByEmail(context.user.email);
-		const roomName = `ahc-${input.agent}-${context.user.id}-${Date.now().toString(36)}`;
+		const roomName = `ahc-helper-${context.user.id}-${Date.now().toString(36)}`;
 
-		// Context handed to the agent as dispatch metadata (job.metadata).
 		const baseMetadata = {
-			agent: input.agent,
+			agent: "helper",
 			userId: context.user.id,
 			email: context.user.email,
 			name: context.user.name,
 			employeeId: me?.employeeId ?? null,
 		};
 		const fullName = me?.fullName ?? context.user.name ?? "";
-		// Dispatch metadata feeds the agent prompt ({{metadata.first_name}} etc.).
 		const metadata = JSON.stringify({
 			...baseMetadata,
 			first_name: fullName.trim().split(/\s+/)[0] ?? "",
@@ -76,7 +71,6 @@ export const voiceToken = protectedProcedure
 			canPublishData: true,
 		};
 		at.addGrant(grant);
-		// Explicit dispatch: the named agent joins this room when the user connects.
 		at.roomConfig = new RoomConfiguration({
 			agents: [new RoomAgentDispatch({ agentName, metadata })],
 		});
@@ -86,5 +80,97 @@ export const voiceToken = protectedProcedure
 			roomName,
 			agentName,
 			participantToken: await at.toJwt(),
+		};
+	});
+
+/**
+ * Simulation: dispatch ahc-helper with caller context.
+ * The worker dials `phone_number` from job metadata once it joins the room.
+ */
+export const simulateOutboundCall = protectedProcedure
+	.route({
+		method: "POST",
+		path: "/ahc/voice/simulate-call",
+		tags: ["AHC"],
+		summary: "Start a simulated outbound AHC call to a phone number",
+	})
+	.input(
+		type<{
+			employeeId: string;
+			name: string;
+			phoneNumber: string;
+		}>(),
+	)
+	.handler(async ({ input, context }) => {
+		const employeeId = input.employeeId.trim();
+		const name = input.name.trim();
+		if (!employeeId) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: "Employee ID is required",
+			});
+		}
+		if (!name) {
+			throw new ORPCError("BAD_REQUEST", { message: "Name is required" });
+		}
+
+		const countryCode =
+			process.env.OUTBOUND_DEFAULT_COUNTRY_CODE?.trim() || "+91";
+		const phoneE164 = normalizePhoneNumber(input.phoneNumber, countryCode);
+		if (!phoneE164) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: "Enter a valid phone number (E.164 or local digits)",
+			});
+		}
+
+		const { url, apiKey, apiSecret } = requireLiveKitConfig();
+		const host = livekitHttpUrl(url);
+		const agentName = outboundAgentName();
+		const roomName = `ahc-sim-${employeeId}-${Date.now().toString(36)}`;
+		const firstName = name.split(/\s+/)[0] ?? name;
+
+		const metadata = JSON.stringify({
+			agent: "helper",
+			employeeId,
+			employee_id: employeeId,
+			email: null,
+			name,
+			first_name: firstName,
+			phone_number: phoneE164,
+			address: null,
+			eligibilityReason: "SIMULATION",
+			simulatedBy: context.user.email,
+		});
+
+		const rooms = new RoomServiceClient(host, apiKey, apiSecret);
+		const agents = new AgentDispatchClient(host, apiKey, apiSecret);
+
+		await rooms.createRoom({
+			name: roomName,
+			emptyTimeout: 15 * 60,
+			departureTimeout: 60,
+			maxParticipants: 8,
+			metadata,
+		});
+
+		await agents.createDispatch(roomName, agentName, { metadata });
+
+		await createAhcAuditLog({
+			actor: context.user.email,
+			action: "VOICE_SIMULATION_CALL",
+			subject: employeeId,
+			detail: {
+				roomName,
+				agentName,
+				phoneE164,
+				name,
+			},
+		});
+
+		return {
+			roomName,
+			agentName,
+			phoneE164,
+			employeeId,
+			name,
 		};
 	});

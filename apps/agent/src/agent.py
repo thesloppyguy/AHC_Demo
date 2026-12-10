@@ -5,7 +5,7 @@ import os
 import re
 
 from dotenv import load_dotenv
-from livekit import api
+from livekit import api, rtc
 from livekit.agents import (
     Agent,
     AgentServer,
@@ -14,6 +14,7 @@ from livekit.agents import (
     BackgroundAudioPlayer,
     BuiltinAudioClip,
     JobContext,
+    UserStateChangedEvent,
     cli,
     inference,
     mcp,
@@ -24,9 +25,40 @@ from livekit.plugins import (
     ai_coustics,
 )
 
-logger = logging.getLogger("agent-ahc-scheduler")
+logger = logging.getLogger("agent-ahc-helper")
 
 load_dotenv(".env.local")
+
+CALLEE_IDENTITY = "sip-callee"
+
+# Seconds of mutual silence before the framework marks the user as "away".
+# Long enough to cover brief pauses; hold / step-away is handled by progressive check-ins.
+USER_AWAY_TIMEOUT_S = 20.0
+
+# After each inactivity prompt, wait this long for the caller to return before the next step.
+INACTIVITY_WAIT_S = (15.0, 30.0, 8.0)
+
+# Disconnect reasons where RoomIO already closes the AgentSession for us.
+_AUTO_CLOSE_DISCONNECT_REASONS = {
+    rtc.DisconnectReason.CLIENT_INITIATED,
+    rtc.DisconnectReason.ROOM_DELETED,
+    rtc.DisconnectReason.USER_REJECTED,
+}
+
+
+def _disconnect_reason_name(reason: int | None) -> str:
+    if reason is None:
+        return "UNKNOWN"
+    try:
+        return rtc.DisconnectReason.Name(reason)
+    except (ValueError, AttributeError):
+        return str(reason)
+
+
+def _is_callee_identity(identity: str | None) -> bool:
+    if not identity:
+        return False
+    return identity == CALLEE_IDENTITY or identity.startswith("sip-")
 
 
 class DefaultAgent(Agent):
@@ -56,7 +88,8 @@ You do not book, reschedule, or cancel appointments yourself. If the caller asks
 - One question at a time. Never stack questions.
 - Acknowledge briefly before a tool call ("Let me pull up your record") so there is no dead air. Do not mention tool names.
 - Read back anything you captured by ear (dates, status, pending actions) and get a confirmation before saving it.
-- If they interrupt, stop and listen. If they go quiet, check in once, then offer to end the call.
+- If they interrupt, stop and listen.
+- If they say they need a moment, are busy, or are putting you on hold: acknowledge in one short sentence, then wait quietly. Do not keep talking, do not pressure them, and do not end the call yourself while they are on hold. The session handles long silence separately.
 - Warm, efficient, never pushy.
 
 # Tools and when to use them
@@ -182,23 +215,61 @@ class VariableTemplater:
 
 server = AgentServer()
 
-CALLEE_IDENTITY = "sip-callee"
 
-
-@server.rtc_session(agent_name=os.getenv("AGENT_NAME", "ahc-scheduler"))
+@server.rtc_session(agent_name="ahc-helper")
 async def entrypoint(ctx: JobContext):
     # Outbound call: dispatch metadata carries `phone_number`. Dial while the
     # session warms up, so the agent can speak the moment the callee answers.
     phone_number = VariableTemplater(ctx.job.metadata).variables["metadata"].get("phone_number")
     dial: asyncio.Task | None = None
     callee_left = asyncio.Event()
+    call_answered = False
+    inactivity_task: asyncio.Task | None = None
+
+    def _cancel_inactivity() -> None:
+        nonlocal inactivity_task
+        if inactivity_task is not None and not inactivity_task.done():
+            inactivity_task.cancel()
+        inactivity_task = None
+
+    @ctx.room.on("participant_disconnected")
+    def _on_participant_disconnected(participant: rtc.RemoteParticipant):
+        if not _is_callee_identity(participant.identity):
+            return
+
+        reason = participant.disconnect_reason
+        reason_name = _disconnect_reason_name(reason)
+        callee_left.set()
+        _cancel_inactivity()
+
+        if not call_answered:
+            logger.info(
+                "callee left before answer identity=%s reason=%s",
+                participant.identity,
+                reason_name,
+            )
+            return
+
+        # Mid-call hangup / drop after the callee had answered.
+        if reason == rtc.DisconnectReason.CLIENT_INITIATED:
+            logger.info(
+                "callee hung up mid-call identity=%s reason=%s",
+                participant.identity,
+                reason_name,
+            )
+        else:
+            logger.warning(
+                "callee disconnected mid-call identity=%s reason=%s",
+                participant.identity,
+                reason_name,
+            )
+
+        # RoomIO auto-closes for the common hangup reasons; force shutdown for the rest
+        # so the job does not linger on unexpected SIP drops.
+        if reason not in _AUTO_CLOSE_DISCONNECT_REASONS:
+            ctx.shutdown(reason=f"callee disconnected ({reason_name})")
+
     if phone_number:
-
-        @ctx.room.on("participant_disconnected")
-        def _on_participant_disconnected(participant):
-            if participant.identity == CALLEE_IDENTITY:
-                callee_left.set()
-
         dial = asyncio.create_task(
             ctx.api.sip.create_sip_participant(
                 api.CreateSIPParticipantRequest(
@@ -216,7 +287,42 @@ async def entrypoint(ctx: JobContext):
             model="google/gemini-3.8-live",
             voice="Puck",
         ),
+        user_away_timeout=USER_AWAY_TIMEOUT_S,
     )
+
+    async def _handle_inactivity() -> None:
+        """Progressive check-ins for silence / likely hold, then end the call."""
+        prompts = (
+            "The caller has gone quiet. In one short sentence, politely check if they are still there.",
+            "They are still silent — they may have put the call on hold or stepped away. "
+            "In one short sentence, say you will stay on the line a bit longer and they can speak when ready.",
+            "Still no response. In one short sentence, say a polite goodbye and that you are ending the call now.",
+        )
+        try:
+            for index, instructions in enumerate(prompts):
+                await session.generate_reply(instructions=instructions)
+                if index >= len(prompts) - 1:
+                    break
+                await asyncio.sleep(INACTIVITY_WAIT_S[index])
+            logger.info("ending call after unanswered inactivity check-ins")
+            # delete_room_on_close=True tears down the room when the session closes.
+            session.shutdown()
+        except asyncio.CancelledError:
+            logger.debug("inactivity check-in cancelled — caller returned")
+            raise
+
+    @session.on("user_state_changed")
+    def _on_user_state_changed(ev: UserStateChangedEvent):
+        nonlocal inactivity_task
+        # Ignore silence while the outbound call is still ringing.
+        if not call_answered:
+            return
+        if ev.new_state == "away":
+            if inactivity_task is None or inactivity_task.done():
+                inactivity_task = asyncio.create_task(_handle_inactivity())
+            return
+        # Caller spoke again — stop the hold / silence flow.
+        _cancel_inactivity()
 
     agent = DefaultAgent(metadata=ctx.job.metadata, greet_on_enter=dial is None)
     await session.start(
@@ -253,7 +359,12 @@ async def entrypoint(ctx: JobContext):
             ctx.delete_room()
             ctx.shutdown(reason="outbound call failed")
             return
+        call_answered = True
+        logger.info("outbound call answered phone=%s", phone_number)
         await agent.greet()
+    else:
+        # Web / inbound session: treat the human joining as "answered" for hangup logging.
+        call_answered = True
 
 
 if __name__ == "__main__":

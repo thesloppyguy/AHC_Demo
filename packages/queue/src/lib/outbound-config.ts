@@ -32,11 +32,12 @@ export function outboundDefaultCountryCode(): string {
 	return process.env.OUTBOUND_DEFAULT_COUNTRY_CODE?.trim() || "+91";
 }
 
+/** Registered LiveKit worker name — single AHC helper agent for all calls. */
 export function outboundAgentName(): string {
 	return (
+		process.env.LIVEKIT_AGENT_NAME?.trim() ||
 		process.env.LIVEKIT_AGENT_OUTBOUND?.trim() ||
-		process.env.LIVEKIT_AGENT_SCHEDULER?.trim() ||
-		"ahc-scheduler"
+		"ahc-helper"
 	);
 }
 

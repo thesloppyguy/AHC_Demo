@@ -15,7 +15,7 @@ import {
 } from "./outbound-queue";
 import { getPerson, getPersonByEmail, listPeople } from "./people";
 import { getDashboardSummary, triggerEmployeeSync } from "./service";
-import { voiceToken } from "./voice";
+import { simulateOutboundCall, voiceToken } from "./voice";
 
 const meGet = protectedProcedure
 	.route({
@@ -229,7 +229,10 @@ export const ahcRouter = {
 		get: meGet,
 		...claimsRouter.me,
 	},
-	voice: { token: voiceToken },
+	voice: {
+		token: voiceToken,
+		simulateCall: simulateOutboundCall,
+	},
 	approvals: claimsRouter.approvals,
 	claims: claimsRouter.claims,
 	admin: {
