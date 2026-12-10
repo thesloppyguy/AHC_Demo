@@ -34,7 +34,16 @@ function createWorker(queue: QueueName, concurrency: number) {
 			}
 			await handler(job);
 		},
-		{ connection: getConnection(), concurrency },
+		{
+			connection: getConnection(),
+			concurrency,
+			// Campaign / sync jobs can run for minutes against a remote DB.
+			// Default lockDuration (30s) + maxStalledCount (1) fails them on
+			// brief Redis blips or `tsx watch` restarts during processing.
+			lockDuration: 5 * 60 * 1000,
+			stalledInterval: 60_000,
+			maxStalledCount: 3,
+		},
 	);
 	worker.on("completed", (job) =>
 		logger.success(`[${queue}] ${job.name} #${job.id} done`),

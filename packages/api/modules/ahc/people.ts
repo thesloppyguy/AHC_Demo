@@ -152,7 +152,9 @@ export async function listPeople(input: {
 				age,
 				hireDate,
 				lastCheckupDate,
-				hasActiveAppointment: e.outboundQueue.length > 0,
+				// Current-cycle bookings aren't on the employee-master schema yet.
+				// Outbound queue only means outreach is pending, not an appointment.
+				hasActiveAppointment: false,
 				asOf,
 			});
 

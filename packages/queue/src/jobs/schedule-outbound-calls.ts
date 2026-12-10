@@ -1,6 +1,6 @@
 import {
-	createAhcOutboundQueueItem,
-	findActiveOutboundQueueItem,
+	createAhcOutboundQueueItemsBulk,
+	listActiveOutboundEmployeeIds,
 	listAhcOutboundCandidates,
 } from "@repo/database";
 import { logger } from "@repo/logs";
@@ -28,13 +28,30 @@ export async function scheduleOutboundCalls(
 	const ics = job.data.ics;
 	const countryCode = outboundDefaultCountryCode();
 
-	const candidates = await listAhcOutboundCandidates({ ics, limit: limit * 3 });
-	let added = 0;
+	logger.info(
+		`[queue] schedule-outbound-calls start limit=${limit} (job ${job.id})`,
+	);
+	await job.updateProgress(5);
+
+	const [candidates, alreadyQueued] = await Promise.all([
+		listAhcOutboundCandidates({ ics, limit: limit * 3 }),
+		listActiveOutboundEmployeeIds(),
+	]);
+	await job.updateProgress(25);
+
+	const toCreate: Array<{
+		employeeId: string;
+		phoneE164: string;
+		eligibilityReason: string;
+		source: "CAMPAIGN";
+		scheduledFor: Date;
+		createdBy: string;
+	}> = [];
 	let skipped = 0;
 	let slot = 0;
 
 	for (const row of candidates) {
-		if (added >= limit) break;
+		if (toCreate.length >= limit) break;
 
 		const phoneE164 = normalizePhoneNumber(row.phoneNumber, countryCode);
 		if (!phoneE164) {
@@ -53,24 +70,27 @@ export async function scheduleOutboundCalls(
 			continue;
 		}
 
-		const existing = await findActiveOutboundQueueItem(row.id);
-		if (existing) {
+		if (alreadyQueued.has(row.id)) {
 			skipped += 1;
 			continue;
 		}
 
-		const scheduledFor = nextOutboundSlotAt(slot);
-		await createAhcOutboundQueueItem({
+		// Avoid duplicates within this campaign batch.
+		alreadyQueued.add(row.id);
+		toCreate.push({
 			employeeId: row.id,
 			phoneE164,
 			eligibilityReason: decision.reason,
 			source: "CAMPAIGN",
-			scheduledFor,
+			scheduledFor: nextOutboundSlotAt(slot),
 			createdBy: "schedule-outbound-calls",
 		});
-		added += 1;
 		slot += 1;
 	}
+
+	await job.updateProgress(60);
+	const added = await createAhcOutboundQueueItemsBulk(toCreate);
+	await job.updateProgress(100);
 
 	logger.success(
 		`[queue] schedule-outbound-calls added=${added} skipped=${skipped} scanned=${candidates.length} cps=${outboundMaxCps()} (job ${job.id})`,

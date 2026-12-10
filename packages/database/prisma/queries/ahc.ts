@@ -40,8 +40,6 @@ const appointmentSelect = {
 	jobCode: true,
 } as const;
 
-const ACTIVE_OUTBOUND_STATUSES = ["PENDING", "PAUSED", "DIALING"] as const;
-
 /** Directory AHC status aligned with L&T eligibility rules. */
 export type AhcListStatus =
 	| "PENDING"
@@ -117,27 +115,18 @@ function ahcStatusWhere(
 	status: AhcListStatus,
 	asOf = new Date(),
 ): Prisma.AhcEmployeeWhereInput {
-	const activeOutbound = {
-		outboundQueue: {
-			some: { status: { in: [...ACTIVE_OUTBOUND_STATUSES] } },
-		},
-	};
-	const noActiveOutbound = {
-		outboundQueue: {
-			none: { status: { in: [...ACTIVE_OUTBOUND_STATUSES] } },
-		},
-	};
-
 	if (status === "NOT_ELIGIBLE") {
 		return {
 			dateOfHiring: { gt: monthsAgoDate(MIN_TENURE_MONTHS, asOf) },
 		};
 	}
 	if (status === "COMPLETED") return completedWhere(asOf);
+	// Bookings aren't tracked on the employee-master schema yet, so SCHEDULED
+	// never matches. Outbound queue outreach must not count as scheduled.
 	if (status === "SCHEDULED") {
-		return { AND: [eligibleWhere(asOf), activeOutbound] };
+		return { id: { in: [] } };
 	}
-	return { AND: [eligibleWhere(asOf), noActiveOutbound] };
+	return eligibleWhere(asOf);
 }
 
 export async function listAhcEmployees({
@@ -203,11 +192,6 @@ export async function listAhcEmployees({
 					orderBy: { ahcDoneOn: "desc" },
 					take: 1,
 					select: appointmentSelect,
-				},
-				outboundQueue: {
-					where: { status: { in: [...ACTIVE_OUTBOUND_STATUSES] } },
-					take: 1,
-					select: { id: true, status: true },
 				},
 			},
 		}),

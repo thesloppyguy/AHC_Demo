@@ -85,6 +85,16 @@ export async function findActiveOutboundQueueItem(employeeId: string) {
 	});
 }
 
+/** Employee ids that already have an active outbound queue row. */
+export async function listActiveOutboundEmployeeIds() {
+	const rows = await db.ahcOutboundQueueItem.findMany({
+		where: { status: { in: [...activeStatuses] } },
+		select: { employeeId: true },
+		distinct: ["employeeId"],
+	});
+	return new Set(rows.map((row) => row.employeeId));
+}
+
 export async function createAhcOutboundQueueItem(data: {
 	employeeId: string;
 	phoneE164: string;
@@ -118,6 +128,39 @@ export async function createAhcOutboundQueueItem(data: {
 			},
 		},
 	});
+}
+
+/** Bulk-insert campaign rows (no nested employee include). */
+export async function createAhcOutboundQueueItemsBulk(
+	items: Array<{
+		employeeId: string;
+		phoneE164: string;
+		eligibilityReason: string;
+		source: "CAMPAIGN" | "MANUAL";
+		scheduledFor?: Date | null;
+		createdBy?: string | null;
+	}>,
+	batchSize = 500,
+) {
+	if (items.length === 0) return 0;
+
+	let created = 0;
+	for (let i = 0; i < items.length; i += batchSize) {
+		const chunk = items.slice(i, i + batchSize);
+		const result = await db.ahcOutboundQueueItem.createMany({
+			data: chunk.map((item) => ({
+				employeeId: item.employeeId,
+				phoneE164: item.phoneE164,
+				eligibilityReason: item.eligibilityReason,
+				source: item.source,
+				scheduledFor: item.scheduledFor ?? null,
+				createdBy: item.createdBy ?? null,
+				status: "PENDING",
+			})),
+		});
+		created += result.count;
+	}
+	return created;
 }
 
 export async function setAhcOutboundQueueStatus(
