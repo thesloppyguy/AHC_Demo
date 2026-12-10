@@ -1,80 +1,125 @@
 // Run from repo root:  node --test packages/api/modules/ahc/lib/
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
 import {
 	addDays,
+	ANNUAL_ELIGIBILITY_AGE,
+	checkupGapMonths,
 	DEMO_DATE,
 	escalationOwner,
 	evaluateEligibility,
+	MIN_TENURE_MONTHS,
 	monthsBetween,
 	triggeredEscalations,
 } from "./rules.ts";
 
-function loadEligibilityCsv() {
-	const text = readFileSync(
-		join(
-			process.cwd(),
-			"data",
-			"employee_and_spouse_health_check_eligibility_100.csv",
-		),
-		"utf8",
+test("tenure under 11 months is not eligible", () => {
+	const result = evaluateEligibility(
+		{
+			age: 40,
+			hireDate: "2026-04-01",
+			lastCheckupDate: null,
+		},
+		DEMO_DATE,
 	);
-	const [header, ...lines] = text.trim().split("\n");
-	const cols = header.split(",");
-	return lines.map((line) => {
-		const values = line.split(",");
-		return Object.fromEntries(cols.map((c, i) => [c, values[i]]));
-	});
-}
+	assert.equal(result.isEligible, false);
+	assert.equal(result.rule, "Rule_Tenure_Under_11M");
+	assert.ok(monthsBetween("2026-04-01", DEMO_DATE) < MIN_TENURE_MONTHS);
+});
 
-test("eligibility reproduces the labelled demo dataset (100/100)", () => {
-	const rows = loadEligibilityCsv();
-	assert.equal(rows.length, 100);
-	for (const r of rows) {
-		const result = evaluateEligibility({
-			age: Number(r.age),
-			hireDate: r.hire_date,
-			employmentStatus: r.employment_status,
-			roleRiskCategory: r.role_risk_category,
-			lastCheckupDate:
-				r.last_checkup_date === "NULL" ? null : r.last_checkup_date,
-		});
-		assert.equal(
-			result.isEligible,
-			r.is_eligible === "True",
-			`${r.employee_id} eligibility`,
-		);
-		assert.equal(
-			result.rule,
-			r.eligibility_rule_triggered,
-			`${r.employee_id} rule`,
-		);
-	}
+test("tenure >= 11 months and never had AHC is eligible", () => {
+	const result = evaluateEligibility(
+		{
+			age: 28,
+			hireDate: "2025-01-01",
+			lastCheckupDate: null,
+		},
+		DEMO_DATE,
+	);
+	assert.equal(result.isEligible, true);
+	assert.equal(result.rule, "Rule_Never_Had_Ahc");
+});
+
+test("age >= 35 uses a 1-year gap", () => {
+	assert.equal(checkupGapMonths(ANNUAL_ELIGIBILITY_AGE), 12);
+	assert.equal(checkupGapMonths(50), 12);
+
+	const withinGap = evaluateEligibility(
+		{
+			age: 40,
+			hireDate: "2015-01-01",
+			lastCheckupDate: "2026-06-01",
+		},
+		DEMO_DATE,
+	);
+	assert.equal(withinGap.isEligible, false);
+	assert.equal(withinGap.rule, "Rule_Cooldown_Active");
+	assert.equal(withinGap.gapMonths, 12);
+
+	const beyondGap = evaluateEligibility(
+		{
+			age: 40,
+			hireDate: "2015-01-01",
+			lastCheckupDate: "2025-11-01",
+		},
+		DEMO_DATE,
+	);
+	assert.equal(beyondGap.isEligible, true);
+	assert.equal(beyondGap.rule, "Rule_Gap_Exceeded_Annual");
+});
+
+test("age under 35 uses a 2-year gap", () => {
+	assert.equal(checkupGapMonths(34), 24);
+
+	const withinGap = evaluateEligibility(
+		{
+			age: 30,
+			hireDate: "2015-01-01",
+			lastCheckupDate: "2025-06-01",
+		},
+		DEMO_DATE,
+	);
+	assert.equal(withinGap.isEligible, false);
+	assert.equal(withinGap.rule, "Rule_Cooldown_Active");
+	assert.equal(withinGap.gapMonths, 24);
+
+	const beyondGap = evaluateEligibility(
+		{
+			age: 30,
+			hireDate: "2015-01-01",
+			lastCheckupDate: "2024-11-01",
+		},
+		DEMO_DATE,
+	);
+	assert.equal(beyondGap.isEligible, true);
+	assert.equal(beyondGap.rule, "Rule_Gap_Exceeded_Biennial");
 });
 
 test("statutory 40+ flag only for eligible employees aged 40+", () => {
-	const base = {
-		hireDate: "2015-01-01",
-		employmentStatus: "Active",
-		roleRiskCategory: "Standard",
-		lastCheckupDate: null,
-	};
 	assert.equal(
-		evaluateEligibility({ ...base, age: 45 }).isStatutory40Plus,
+		evaluateEligibility({
+			age: 45,
+			hireDate: "2015-01-01",
+			lastCheckupDate: null,
+		}).isStatutory40Plus,
 		true,
 	);
 	assert.equal(
-		evaluateEligibility({ ...base, age: 39 }).isStatutory40Plus,
+		evaluateEligibility({
+			age: 39,
+			hireDate: "2015-01-01",
+			lastCheckupDate: null,
+		}).isStatutory40Plus,
 		false,
 	);
-	const onNotice = evaluateEligibility({
-		...base,
-		age: 50,
-		employmentStatus: "Notice_Period",
-	});
-	assert.equal(onNotice.isStatutory40Plus, false);
+	assert.equal(
+		evaluateEligibility({
+			age: 50,
+			hireDate: "2026-08-01",
+			lastCheckupDate: null,
+		}).isStatutory40Plus,
+		false,
+	);
 });
 
 test("monthsBetween counts whole calendar months", () => {

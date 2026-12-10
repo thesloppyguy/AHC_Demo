@@ -1,3 +1,4 @@
+import type { Prisma } from "../generated/client";
 import { db } from "../client";
 
 const employeeSelect = {
@@ -39,20 +40,126 @@ const appointmentSelect = {
 	jobCode: true,
 } as const;
 
+const ACTIVE_OUTBOUND_STATUSES = ["PENDING", "PAUSED", "DIALING"] as const;
+
+/** Directory AHC status aligned with L&T eligibility rules. */
+export type AhcListStatus =
+	| "PENDING"
+	| "SCHEDULED"
+	| "COMPLETED"
+	| "NOT_ELIGIBLE";
+
+const ANNUAL_ELIGIBILITY_AGE = 35;
+const MIN_TENURE_MONTHS = 11;
+
+function monthsAgoDate(months: number, asOf = new Date()) {
+	const d = new Date(
+		Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate()),
+	);
+	d.setUTCMonth(d.getUTCMonth() - months);
+	return d;
+}
+
+/** DOB on or before this date ⇒ age >= `age` on `asOf`. */
+function dobCutoffForAge(age: number, asOf = new Date()) {
+	return new Date(
+		Date.UTC(
+			asOf.getUTCFullYear() - age,
+			asOf.getUTCMonth(),
+			asOf.getUTCDate(),
+		),
+	);
+}
+
+function eligibleWhere(asOf = new Date()): Prisma.AhcEmployeeWhereInput {
+	const hireCutoff = monthsAgoDate(MIN_TENURE_MONTHS, asOf);
+	const age35Dob = dobCutoffForAge(ANNUAL_ELIGIBILITY_AGE, asOf);
+	const oneYearAgo = monthsAgoDate(12, asOf);
+	const twoYearsAgo = monthsAgoDate(24, asOf);
+
+	return {
+		dateOfHiring: { lte: hireCutoff },
+		OR: [
+			{
+				dateOfBirth: { lte: age35Dob },
+				appointments: { none: { ahcDoneOn: { gte: oneYearAgo } } },
+			},
+			{
+				dateOfBirth: { gt: age35Dob },
+				appointments: { none: { ahcDoneOn: { gte: twoYearsAgo } } },
+			},
+		],
+	};
+}
+
+function completedWhere(asOf = new Date()): Prisma.AhcEmployeeWhereInput {
+	const hireCutoff = monthsAgoDate(MIN_TENURE_MONTHS, asOf);
+	const age35Dob = dobCutoffForAge(ANNUAL_ELIGIBILITY_AGE, asOf);
+	const oneYearAgo = monthsAgoDate(12, asOf);
+	const twoYearsAgo = monthsAgoDate(24, asOf);
+
+	return {
+		dateOfHiring: { lte: hireCutoff },
+		OR: [
+			{
+				dateOfBirth: { lte: age35Dob },
+				appointments: { some: { ahcDoneOn: { gte: oneYearAgo } } },
+			},
+			{
+				dateOfBirth: { gt: age35Dob },
+				appointments: { some: { ahcDoneOn: { gte: twoYearsAgo } } },
+			},
+		],
+	};
+}
+
+function ahcStatusWhere(
+	status: AhcListStatus,
+	asOf = new Date(),
+): Prisma.AhcEmployeeWhereInput {
+	const activeOutbound = {
+		outboundQueue: {
+			some: { status: { in: [...ACTIVE_OUTBOUND_STATUSES] } },
+		},
+	};
+	const noActiveOutbound = {
+		outboundQueue: {
+			none: { status: { in: [...ACTIVE_OUTBOUND_STATUSES] } },
+		},
+	};
+
+	if (status === "NOT_ELIGIBLE") {
+		return {
+			dateOfHiring: { gt: monthsAgoDate(MIN_TENURE_MONTHS, asOf) },
+		};
+	}
+	if (status === "COMPLETED") return completedWhere(asOf);
+	if (status === "SCHEDULED") {
+		return { AND: [eligibleWhere(asOf), activeOutbound] };
+	}
+	return { AND: [eligibleWhere(asOf), noActiveOutbound] };
+}
+
 export async function listAhcEmployees({
 	search,
 	ic,
+	businessUnit,
+	ahcStatus,
 	page = 1,
 	pageSize = 20,
 }: {
 	search?: string;
 	ic?: string;
+	businessUnit?: string;
+	ahcStatus?: AhcListStatus;
 	page?: number;
 	pageSize?: number;
 } = {}) {
 	const q = search?.trim();
-	const where = {
+	const where: Prisma.AhcEmployeeWhereInput = {
 		...(ic ? { ic } : {}),
+		...(businessUnit ? { businessUnit } : {}),
+		...(ahcStatus ? ahcStatusWhere(ahcStatus) : {}),
 		...(q
 			? {
 					OR: [
@@ -96,6 +203,11 @@ export async function listAhcEmployees({
 					orderBy: { ahcDoneOn: "desc" },
 					take: 1,
 					select: appointmentSelect,
+				},
+				outboundQueue: {
+					where: { status: { in: [...ACTIVE_OUTBOUND_STATUSES] } },
+					take: 1,
+					select: { id: true, status: true },
 				},
 			},
 		}),
@@ -157,6 +269,15 @@ export async function getAhcDistinctIcs() {
 		distinct: ["ic"],
 		select: { ic: true, icDescription: true },
 		orderBy: { ic: "asc" },
+	});
+	return rows;
+}
+
+export async function getAhcDistinctBusinessUnits() {
+	const rows = await db.ahcEmployee.findMany({
+		distinct: ["businessUnit"],
+		select: { businessUnit: true, businessUnitDescription: true },
+		orderBy: { businessUnit: "asc" },
 	});
 	return rows;
 }

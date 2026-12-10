@@ -1,8 +1,12 @@
 import {
+	getAhcDistinctBusinessUnits,
+	getAhcDistinctIcs,
 	getAhcEmployeeDetail,
 	getAhcEmployeeDetailByEmail,
 	listAhcEmployees,
+	type AhcListStatus,
 } from "@repo/database";
+import { deriveCheckupStatus } from "./lib/status";
 
 const iso = (d: Date | null | undefined) =>
 	d ? d.toISOString().slice(0, 10) : null;
@@ -41,16 +45,28 @@ export type PersonView = ReturnType<typeof personView>;
 
 function personView(e: Detail) {
 	const latest = e.appointments[0] ?? null;
+	const asOf = iso(new Date())!;
+	const age = ageFromDob(e.dateOfBirth);
+	const hireDate = iso(e.dateOfHiring)!;
+	const lastCheckupDate = iso(latest?.ahcDoneOn);
+	const ahcStatus = deriveCheckupStatus({
+		age,
+		hireDate,
+		lastCheckupDate,
+		hasActiveAppointment: false,
+		asOf,
+	});
+
 	return {
 		employeeId: e.employeeId,
 		email: e.email,
 		fullName: e.username,
 		username: e.username,
-		age: ageFromDob(e.dateOfBirth),
+		age,
 		gender: e.gender,
 		phoneNumber: e.phoneNumber,
 		dateOfBirth: iso(e.dateOfBirth),
-		hireDate: iso(e.dateOfHiring),
+		hireDate,
 		ic: e.ic,
 		icDescription: e.icDescription,
 		sbg: e.sbg,
@@ -63,7 +79,8 @@ function personView(e: Detail) {
 		grade: e.grade,
 		hrmanagerId: e.hrmanagerId,
 		hrmanagerName: e.hrmanagerName,
-		lastCheckupDate: iso(latest?.ahcDoneOn),
+		lastCheckupDate,
+		ahcStatus,
 		latestAppointment: latest
 			? {
 					id: latest.id,
@@ -93,28 +110,58 @@ export async function listPeople(input: {
 	pageSize?: number;
 	search?: string;
 	ic?: string;
+	businessUnit?: string;
+	ahcStatus?: AhcListStatus;
 }) {
 	const page = input.page ?? 1;
 	const pageSize = input.pageSize ?? 20;
-	const { total, rows } = await listAhcEmployees({
-		page,
-		pageSize,
-		search: input.search,
-		ic: input.ic,
-	});
+	const asOf = iso(new Date())!;
+	const [{ total, rows }, ics, businessUnits] = await Promise.all([
+		listAhcEmployees({
+			page,
+			pageSize,
+			search: input.search,
+			ic: input.ic,
+			businessUnit: input.businessUnit,
+			ahcStatus: input.ahcStatus,
+		}),
+		getAhcDistinctIcs(),
+		getAhcDistinctBusinessUnits(),
+	]);
 
 	return {
 		total,
 		page,
 		pageSize,
+		filters: {
+			ics: ics.map((r) => ({
+				value: r.ic,
+				label: r.icDescription || r.ic,
+			})),
+			businessUnits: businessUnits.map((r) => ({
+				value: r.businessUnit,
+				label: r.businessUnitDescription || r.businessUnit,
+			})),
+		},
 		rows: rows.map((e) => {
 			const latest = e.appointments[0] ?? null;
+			const age = ageFromDob(e.dateOfBirth);
+			const hireDate = iso(e.dateOfHiring)!;
+			const lastCheckupDate = iso(latest?.ahcDoneOn);
+			const ahcStatus = deriveCheckupStatus({
+				age,
+				hireDate,
+				lastCheckupDate,
+				hasActiveAppointment: e.outboundQueue.length > 0,
+				asOf,
+			});
+
 			return {
 				employeeId: e.employeeId,
 				fullName: e.username,
 				username: e.username,
 				email: e.email,
-				age: ageFromDob(e.dateOfBirth),
+				age,
 				gender: e.gender,
 				ic: e.ic,
 				icDescription: e.icDescription,
@@ -123,8 +170,9 @@ export async function listPeople(input: {
 				baseLocation: e.baseLocation,
 				baseLocationDescription: e.baseLocationDescription,
 				hrmanagerName: e.hrmanagerName,
-				lastCheckupDate: iso(latest?.ahcDoneOn),
+				lastCheckupDate,
 				latestHospital: latest?.hospitalName ?? null,
+				ahcStatus,
 			};
 		}),
 	};

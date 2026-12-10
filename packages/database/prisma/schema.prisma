@@ -300,3 +300,13 @@ model AhcOutboundQueueItem {
   @@index([employeeId, status])
   @@map("ahc_outbound_queue_item")
 }
+
+/// Singleton control row for outbound queue consumption (pause/resume dialer).
+model AhcOutboundQueueControl {
+  id                String   @id @default("default")
+  consumptionPaused Boolean  @default(false)
+  updatedBy         String?
+  updatedAt         DateTime @updatedAt
+
+  @@map("ahc_outbound_queue_control")
+}

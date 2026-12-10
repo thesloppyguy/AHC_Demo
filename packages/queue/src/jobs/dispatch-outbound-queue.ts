@@ -1,6 +1,7 @@
 import {
 	claimPendingOutboundQueueItems,
 	countDialingOutboundQueueItems,
+	isOutboundConsumptionPaused,
 	setAhcOutboundQueueStatus,
 } from "@repo/database";
 import { logger } from "@repo/logs";
@@ -20,6 +21,13 @@ import { enqueueOutboundCall, type JobPayloads } from "../queues";
 export async function dispatchOutboundQueue(
 	_job: Job<JobPayloads["dispatch-outbound-queue"]>,
 ) {
+	if (await isOutboundConsumptionPaused()) {
+		logger.info(
+			"[queue] dispatch-outbound-queue skipped — consumption paused",
+		);
+		return;
+	}
+
 	if (!isWithinOutboundCallingWindow()) {
 		logger.info(
 			"[queue] dispatch-outbound-queue skipped — outside IST calling window",

@@ -1,7 +1,11 @@
 /**
  * Outbound outreach eligibility for the Myzone employee-master schema.
- * Mirrors the demo rules engine with defaults for missing HR fields:
- * employment is treated as Active, risk category as Standard.
+ *
+ * Rules:
+ * - joining < 11 months → not eligible
+ * - joining >= 11 months and never had AHC → eligible
+ * - age >= 35 → every 1 year; else every 2 years
+ * - eligible when last checkup is beyond that gap
  */
 
 export type OutboundEligibilityInput = {
@@ -17,6 +21,10 @@ export type OutboundEligibilityResult = {
 	age: number;
 	isStatutory40Plus: boolean;
 };
+
+const ANNUAL_ELIGIBILITY_AGE = 35;
+const MIN_TENURE_MONTHS = 11;
+const STATUTORY_AGE = 40;
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -37,6 +45,10 @@ function ageOn(dob: Date, asOf: Date): number {
 	return age;
 }
 
+function checkupGapMonths(age: number): number {
+	return age >= ANNUAL_ELIGIBILITY_AGE ? 12 : 24;
+}
+
 /** Digits-only length after stripping leading zeros / country code noise. */
 export function hasDialablePhone(phoneNumber: string): boolean {
 	const digits = phoneNumber.replace(/\D/g, "");
@@ -47,55 +59,59 @@ export function evaluateOutboundEligibility(
 	input: OutboundEligibilityInput,
 	asOf: Date = new Date(),
 ): OutboundEligibilityResult {
+	const age = ageOn(input.dateOfBirth, asOf);
+
 	if (!hasDialablePhone(input.phoneNumber)) {
 		return {
 			eligible: false,
 			reason: "Missing or invalid phone number",
-			age: ageOn(input.dateOfBirth, asOf),
+			age,
 			isStatutory40Plus: false,
 		};
 	}
 
 	const asOfIso = iso(asOf);
-	const age = ageOn(input.dateOfBirth, asOf);
 	const tenureMonths = monthsBetween(iso(input.dateOfHiring), asOfIso);
 	const lastCheckup = input.lastCheckupDate
 		? iso(input.lastCheckupDate)
 		: null;
-	const coolingDown =
-		lastCheckup !== null && monthsBetween(lastCheckup, asOfIso) < 12;
-	const isStatutory40Plus = age >= 40;
+	const gapMonths = checkupGapMonths(age);
+	const isStatutory40Plus = age >= STATUTORY_AGE;
 
-	if (isStatutory40Plus && !coolingDown) {
+	if (tenureMonths < MIN_TENURE_MONTHS) {
+		return {
+			eligible: false,
+			reason: "Rule_Tenure_Under_11M",
+			age,
+			isStatutory40Plus: false,
+		};
+	}
+
+	if (lastCheckup === null) {
 		return {
 			eligible: true,
-			reason: "Rule_A_Age_40_Plus",
+			reason: "Rule_Never_Had_Ahc",
 			age,
-			isStatutory40Plus: true,
+			isStatutory40Plus,
 		};
 	}
 
-	if (tenureMonths < 12) {
+	const monthsSinceCheckup = monthsBetween(lastCheckup, asOfIso);
+	if (monthsSinceCheckup >= gapMonths) {
 		return {
-			eligible: false,
-			reason: "Rule_D_Probation_Under_12M",
+			eligible: true,
+			reason:
+				gapMonths === 12
+					? "Rule_Gap_Exceeded_Annual"
+					: "Rule_Gap_Exceeded_Biennial",
 			age,
-			isStatutory40Plus: false,
-		};
-	}
-
-	if (coolingDown) {
-		return {
-			eligible: false,
-			reason: "Rule_D_Cooldown_Period_Active",
-			age,
-			isStatutory40Plus: false,
+			isStatutory40Plus,
 		};
 	}
 
 	return {
-		eligible: true,
-		reason: "Rule_C_Tenure_12M_Plus",
+		eligible: false,
+		reason: "Rule_Cooldown_Active",
 		age,
 		isStatutory40Plus: false,
 	};

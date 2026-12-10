@@ -4,9 +4,13 @@ import { adminProcedure, protectedProcedure } from "../../orpc/procedures";
 import { claimsRouter } from "./claims";
 import {
 	addEmployeeToOutboundQueue,
+	dequeueAllOutboundQueue,
+	enqueueOutboundQueueCampaign,
 	listOutboundQueue,
+	pauseOutboundQueueConsumption,
 	pauseOutboundQueueItem,
 	removeOutboundQueueItem,
+	unpauseOutboundQueueConsumption,
 	unpauseOutboundQueueItem,
 } from "./outbound-queue";
 import { getPerson, getPersonByEmail, listPeople } from "./people";
@@ -37,6 +41,8 @@ const adminPeopleList = adminProcedure
 			pageSize?: number;
 			search?: string;
 			ic?: string;
+			businessUnit?: string;
+			ahcStatus?: "PENDING" | "SCHEDULED" | "COMPLETED" | "NOT_ELIGIBLE";
 		}>(),
 	)
 	.handler(async ({ input }) => listPeople(input));
@@ -173,6 +179,51 @@ const outboundQueueRemove = adminProcedure
 	.input(type<{ id: string }>())
 	.handler(async ({ input }) => removeOutboundQueueItem(input.id));
 
+const outboundQueuePauseConsumption = adminProcedure
+	.route({
+		method: "POST",
+		path: "/ahc/outbound-queue/pause-consumption",
+		tags: ["AHC"],
+		summary: "Stop releasing outbound queue items to the dialer",
+	})
+	.handler(async ({ context }) =>
+		pauseOutboundQueueConsumption(context.user.email),
+	);
+
+const outboundQueueUnpauseConsumption = adminProcedure
+	.route({
+		method: "POST",
+		path: "/ahc/outbound-queue/unpause-consumption",
+		tags: ["AHC"],
+		summary: "Resume releasing outbound queue items to the dialer",
+	})
+	.handler(async ({ context }) =>
+		unpauseOutboundQueueConsumption(context.user.email),
+	);
+
+const outboundQueueDequeueAll = adminProcedure
+	.route({
+		method: "POST",
+		path: "/ahc/outbound-queue/dequeue-all",
+		tags: ["AHC"],
+		summary: "Cancel every active outbound queue item",
+	})
+	.handler(async ({ context }) =>
+		dequeueAllOutboundQueue(context.user.email),
+	);
+
+const outboundQueueEnqueueCampaign = adminProcedure
+	.route({
+		method: "POST",
+		path: "/ahc/outbound-queue/enqueue-campaign",
+		tags: ["AHC"],
+		summary:
+			"Scan eligible employees and add them to the outbound call queue",
+	})
+	.handler(async ({ context }) =>
+		enqueueOutboundQueueCampaign(context.user.email),
+	);
+
 export const ahcRouter = {
 	me: {
 		get: meGet,
@@ -196,5 +247,9 @@ export const ahcRouter = {
 		pause: outboundQueuePause,
 		unpause: outboundQueueUnpause,
 		remove: outboundQueueRemove,
+		pauseConsumption: outboundQueuePauseConsumption,
+		unpauseConsumption: outboundQueueUnpauseConsumption,
+		dequeueAll: outboundQueueDequeueAll,
+		enqueueCampaign: outboundQueueEnqueueCampaign,
 	},
 };

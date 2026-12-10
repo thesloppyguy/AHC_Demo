@@ -183,3 +183,58 @@ export async function claimPendingOutboundQueueItems(limit: number) {
 export async function countDialingOutboundQueueItems() {
 	return await db.ahcOutboundQueueItem.count({ where: { status: "DIALING" } });
 }
+
+/** Active items that can still be dialed or are in-flight. */
+export async function listActiveOutboundQueueItems() {
+	return await db.ahcOutboundQueueItem.findMany({
+		where: { status: { in: [...activeStatuses] } },
+		select: {
+			id: true,
+			status: true,
+			bullJobId: true,
+		},
+		orderBy: { createdAt: "asc" },
+	});
+}
+
+/** Cancel every active queue item (dequeue all). */
+export async function cancelActiveOutboundQueueItems() {
+	const now = new Date();
+	const result = await db.ahcOutboundQueueItem.updateMany({
+		where: { status: { in: [...activeStatuses] } },
+		data: {
+			status: "CANCELLED",
+			bullJobId: null,
+			completedAt: now,
+		},
+	});
+	return result.count;
+}
+
+const OUTBOUND_CONTROL_ID = "default";
+
+export async function isOutboundConsumptionPaused() {
+	const row = await db.ahcOutboundQueueControl.findUnique({
+		where: { id: OUTBOUND_CONTROL_ID },
+		select: { consumptionPaused: true },
+	});
+	return row?.consumptionPaused ?? false;
+}
+
+export async function setOutboundConsumptionPaused(
+	paused: boolean,
+	updatedBy?: string | null,
+) {
+	return await db.ahcOutboundQueueControl.upsert({
+		where: { id: OUTBOUND_CONTROL_ID },
+		create: {
+			id: OUTBOUND_CONTROL_ID,
+			consumptionPaused: paused,
+			updatedBy: updatedBy ?? null,
+		},
+		update: {
+			consumptionPaused: paused,
+			updatedBy: updatedBy ?? null,
+		},
+	});
+}

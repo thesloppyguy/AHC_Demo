@@ -2,6 +2,13 @@
 
 import { Input } from "@repo/ui/input";
 import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@repo/ui/select";
+import {
 	Sheet,
 	SheetContent,
 	SheetDescription,
@@ -22,9 +29,11 @@ import { orpc } from "@shared/lib/orpc-query-utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { StatusBadge } from "./ahc-ui";
 import { HistoryTable } from "./HistoryTable";
 
 const PAGE_SIZE = 10;
+const ALL = "ALL";
 
 function PersonSheet({
 	employeeId,
@@ -141,6 +150,9 @@ function PersonSheet({
 export function CompanyWide() {
 	const [page, setPage] = useState(1);
 	const [search, setSearch] = useState("");
+	const [ic, setIc] = useState(ALL);
+	const [businessUnit, setBusinessUnit] = useState(ALL);
+	const [ahcStatus, setAhcStatus] = useState(ALL);
 	const [selected, setSelected] = useState<string | null>(null);
 
 	const { data } = useQuery(
@@ -149,6 +161,17 @@ export function CompanyWide() {
 				page,
 				pageSize: PAGE_SIZE,
 				search: search || undefined,
+				ic: ic === ALL ? undefined : ic,
+				businessUnit:
+					businessUnit === ALL ? undefined : businessUnit,
+				ahcStatus:
+					ahcStatus === ALL
+						? undefined
+						: (ahcStatus as
+								| "PENDING"
+								| "SCHEDULED"
+								| "COMPLETED"
+								| "NOT_ELIGIBLE"),
 			},
 		}),
 	);
@@ -157,7 +180,7 @@ export function CompanyWide() {
 		<div className="space-y-4">
 			<div className="flex flex-wrap gap-2">
 				<Input
-					className="flex-1"
+					className="min-w-56 flex-1"
 					placeholder="Search name, ID, IC, location, BU"
 					value={search}
 					onChange={(e) => {
@@ -165,6 +188,62 @@ export function CompanyWide() {
 						setPage(1);
 					}}
 				/>
+				<Select
+					value={ic}
+					onValueChange={(v) => {
+						setIc(v);
+						setPage(1);
+					}}
+				>
+					<SelectTrigger className="w-44">
+						<SelectValue placeholder="IC" />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value={ALL}>All ICs</SelectItem>
+						{data?.filters.ics.map((opt) => (
+							<SelectItem key={opt.value} value={opt.value}>
+								{opt.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+				<Select
+					value={businessUnit}
+					onValueChange={(v) => {
+						setBusinessUnit(v);
+						setPage(1);
+					}}
+				>
+					<SelectTrigger className="w-52">
+						<SelectValue placeholder="Business unit" />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value={ALL}>All BUs</SelectItem>
+						{data?.filters.businessUnits.map((opt) => (
+							<SelectItem key={opt.value} value={opt.value}>
+								{opt.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+				<Select
+					value={ahcStatus}
+					onValueChange={(v) => {
+						setAhcStatus(v);
+						setPage(1);
+					}}
+				>
+					<SelectTrigger className="w-44">
+						<SelectValue placeholder="AHC status" />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value={ALL}>All statuses</SelectItem>
+						<SelectItem value="PENDING">Pending</SelectItem>
+						<SelectItem value="SCHEDULED">Scheduled</SelectItem>
+						<SelectItem value="COMPLETED">Completed</SelectItem>
+						<SelectItem value="NOT_ELIGIBLE">Not eligible</SelectItem>
+					</SelectContent>
+				</Select>
 			</div>
 
 			<Table>
@@ -175,6 +254,7 @@ export function CompanyWide() {
 						<TableHead>Business unit</TableHead>
 						<TableHead>Location</TableHead>
 						<TableHead>HR manager</TableHead>
+						<TableHead>AHC status</TableHead>
 						<TableHead>Last check-up</TableHead>
 					</TableRow>
 				</TableHeader>
@@ -200,6 +280,9 @@ export function CompanyWide() {
 							<TableCell>{r.businessUnitDescription}</TableCell>
 							<TableCell>{r.baseLocationDescription}</TableCell>
 							<TableCell>{r.hrmanagerName ?? "-"}</TableCell>
+							<TableCell>
+								<StatusBadge status={r.ahcStatus} />
+							</TableCell>
 							<TableCell>{r.lastCheckupDate ?? "-"}</TableCell>
 						</TableRow>
 					))}

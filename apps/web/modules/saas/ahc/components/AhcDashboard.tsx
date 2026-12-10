@@ -96,7 +96,7 @@ export function AhcDashboard() {
 				loading={syncEmployees.isPending}
 			>
 				<RefreshCwIcon className="mr-2 size-4" />
-				Sync Employees
+				Sync
 			</Button>
 		</div>
 	);

@@ -1,5 +1,10 @@
 /** Derives the user-facing check-up status for one employee (pure). */
-import { addDays, evaluateEligibility } from "./rules.ts";
+import {
+	addMonths,
+	checkupGapMonths,
+	evaluateEligibility,
+	type EligibilityInput,
+} from "./rules.ts";
 
 export type CheckupStatus =
 	| "NOT_ELIGIBLE"
@@ -17,38 +22,41 @@ export const CHECKUP_STATUS_LABEL: Record<CheckupStatus, string> = {
 };
 
 export function deriveCheckupStatus(input: {
-	isEligible: boolean;
-	isCompleted: boolean;
+	isEligible?: boolean;
+	isCompleted?: boolean;
 	hasActiveAppointment: boolean;
 	lastCheckupDate: string | null;
 	age: number;
 	hireDate: string;
-	employmentStatus: string;
-	roleRiskCategory: string;
+	employmentStatus?: string;
+	roleRiskCategory?: string;
 	asOf: string;
 }): CheckupStatus {
 	if (input.isCompleted) return "COMPLETED";
-	if (input.isEligible) {
+
+	const eligibilityInput: EligibilityInput = {
+		age: input.age,
+		hireDate: input.hireDate,
+		lastCheckupDate: input.lastCheckupDate,
+		employmentStatus: input.employmentStatus,
+		roleRiskCategory: input.roleRiskCategory,
+	};
+	const eligibility = evaluateEligibility(eligibilityInput, input.asOf);
+
+	if (eligibility.isEligible) {
 		return input.hasActiveAppointment ? "SCHEDULED" : "PENDING";
 	}
-	// Ineligible: in cooldown means the next check-up is due after the window.
-	const rule = evaluateEligibility(
-		{
-			age: input.age,
-			hireDate: input.hireDate,
-			employmentStatus: input.employmentStatus,
-			roleRiskCategory: input.roleRiskCategory,
-			lastCheckupDate: input.lastCheckupDate,
-		},
-		input.asOf,
-	).rule;
-	return rule === "Rule_D_Cooldown_Period_Active"
-		? "DUE_NEXT_YEAR"
-		: "NOT_ELIGIBLE";
+
+	// Within the age-based gap after a checkup → treated as completed this cycle.
+	if (eligibility.rule === "Rule_Cooldown_Active") return "COMPLETED";
+	return "NOT_ELIGIBLE";
 }
 
-/** Date the cooldown ends (last check-up + 12 months), or null. */
-export function nextDueDate(lastCheckupDate: string | null): string | null {
+/** Date the cooldown ends (last check-up + age-based gap), or null. */
+export function nextDueDate(
+	lastCheckupDate: string | null,
+	age: number,
+): string | null {
 	if (!lastCheckupDate) return null;
-	return addDays(lastCheckupDate, 365);
+	return addMonths(lastCheckupDate, checkupGapMonths(age));
 }

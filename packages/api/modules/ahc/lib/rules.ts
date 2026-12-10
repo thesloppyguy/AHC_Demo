@@ -1,36 +1,46 @@
 /**
  * AHC rules engine (pure, no I/O).
  *
- * Eligibility precedence was reverse-engineered from the demo dataset
- * (`data/employee_and_spouse_health_check_eligibility_100.csv`) and matches
- * all 100 rows. See rules.test.ts.
+ * Eligibility:
+ * - joining < 11 months → not eligible
+ * - joining >= 11 months and never had AHC → eligible
+ * - age >= 35 → checkup every 1 year; else every 2 years
+ * - eligible when last checkup is beyond that gap; otherwise not eligible
  *
  * Dates are ISO strings (YYYY-MM-DD) so the logic is timezone-independent.
  */
 
 export const DEMO_DATE = "2026-12-02";
 export const AHC_WINDOW_START = "2026-11-01";
+/** Age at which the checkup cycle shortens to every year. */
+export const ANNUAL_ELIGIBILITY_AGE = 35;
+/** Minimum tenure (whole months) before first AHC. */
+export const MIN_TENURE_MONTHS = 11;
+/** Legacy alias used by escalation / statutory messaging. */
 export const STATUTORY_AGE = 40;
 
 export type EligibilityRule =
-	| "Rule_A_Age_40_Plus"
-	| "Rule_B_Hazardous_Role"
-	| "Rule_C_Tenure_12M_Plus"
-	| "Rule_D_Inactive_Or_Notice"
-	| "Rule_D_Probation_Under_12M"
-	| "Rule_D_Cooldown_Period_Active";
+	| "Rule_Tenure_Under_11M"
+	| "Rule_Never_Had_Ahc"
+	| "Rule_Gap_Exceeded_Annual"
+	| "Rule_Gap_Exceeded_Biennial"
+	| "Rule_Cooldown_Active";
 
 export type EligibilityInput = {
 	age: number;
 	hireDate: string;
-	employmentStatus: string;
-	roleRiskCategory: string;
 	lastCheckupDate: string | null;
+	/** @deprecated Ignored — kept for older call sites. */
+	employmentStatus?: string;
+	/** @deprecated Ignored — kept for older call sites. */
+	roleRiskCategory?: string;
 };
 
 export type EligibilityResult = {
 	isEligible: boolean;
 	rule: EligibilityRule;
+	/** Gap in whole months between required checkups (12 or 24). */
+	gapMonths: number;
 	isStatutory40Plus: boolean;
 };
 
@@ -43,15 +53,18 @@ export function monthsBetween(from: string, to: string): number {
 	return months;
 }
 
+/** Required months between checkups: 12 if age >= 35, else 24. */
+export function checkupGapMonths(age: number): number {
+	return age >= ANNUAL_ELIGIBILITY_AGE ? 12 : 24;
+}
+
 export function evaluateEligibility(
 	input: EligibilityInput,
 	asOf: string = DEMO_DATE,
 ): EligibilityResult {
-	const tenureMonths = monthsBetween(input.hireDate, asOf);
-	const coolingDown =
-		input.lastCheckupDate !== null &&
-		monthsBetween(input.lastCheckupDate, asOf) < 12;
+	const gapMonths = checkupGapMonths(input.age);
 	const isStatutory40Plus = input.age >= STATUTORY_AGE;
+	const tenureMonths = monthsBetween(input.hireDate, asOf);
 
 	const result = (
 		isEligible: boolean,
@@ -59,34 +72,29 @@ export function evaluateEligibility(
 	): EligibilityResult => ({
 		isEligible,
 		rule,
+		gapMonths,
 		isStatutory40Plus: isStatutory40Plus && isEligible,
 	});
 
-	// 1. Hold cases are excluded before any other rule.
-	if (
-		input.employmentStatus === "Notice_Period" ||
-		input.employmentStatus === "On_Sabbatical"
-	) {
-		return result(false, "Rule_D_Inactive_Or_Notice");
+	if (tenureMonths < MIN_TENURE_MONTHS) {
+		return result(false, "Rule_Tenure_Under_11M");
 	}
-	// 2. Hazardous roles are eligible regardless of tenure or cooldown.
-	if (input.roleRiskCategory === "Hazardous") {
-		return result(true, "Rule_B_Hazardous_Role");
+
+	if (input.lastCheckupDate === null) {
+		return result(true, "Rule_Never_Had_Ahc");
 	}
-	// 3. Statutory 40+ is eligible unless the employee is in cooldown.
-	if (isStatutory40Plus && !coolingDown) {
-		return result(true, "Rule_A_Age_40_Plus");
+
+	const monthsSinceCheckup = monthsBetween(input.lastCheckupDate, asOf);
+	if (monthsSinceCheckup >= gapMonths) {
+		return result(
+			true,
+			gapMonths === 12
+				? "Rule_Gap_Exceeded_Annual"
+				: "Rule_Gap_Exceeded_Biennial",
+		);
 	}
-	// 4. Probation (under 12 months' tenure).
-	if (tenureMonths < 12) {
-		return result(false, "Rule_D_Probation_Under_12M");
-	}
-	// 5. Checked up within the last 12 months.
-	if (coolingDown) {
-		return result(false, "Rule_D_Cooldown_Period_Active");
-	}
-	// 6. Standard tenured employee.
-	return result(true, "Rule_C_Tenure_12M_Plus");
+
+	return result(false, "Rule_Cooldown_Active");
 }
 
 export type EscalationLevel = "T1" | "T2" | "T3" | "T4";
@@ -127,6 +135,13 @@ export const ESCALATION_LADDER: ReadonlyArray<{
 export function addDays(date: string, days: number): string {
 	const d = new Date(`${date}T00:00:00Z`);
 	d.setUTCDate(d.getUTCDate() + days);
+	return d.toISOString().slice(0, 10);
+}
+
+/** ISO date `months` after `date` (calendar months). */
+export function addMonths(date: string, months: number): string {
+	const d = new Date(`${date}T00:00:00Z`);
+	d.setUTCMonth(d.getUTCMonth() + months);
 	return d.toISOString().slice(0, 10);
 }
 

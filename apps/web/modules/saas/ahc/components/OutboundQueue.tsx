@@ -2,8 +2,6 @@
 
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
-import { Input } from "@repo/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -19,13 +17,14 @@ import {
 	TableHeader,
 	TableRow,
 } from "@repo/ui/table";
+import { useConfirmationAlert } from "@saas/shared/components/ConfirmationAlertProvider";
 import { Pagination } from "@saas/shared/components/Pagination";
 import { orpc } from "@shared/lib/orpc-query-utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 10;
 
 function StatusBadge({ status }: { status: string }) {
 	const tone =
@@ -45,10 +44,9 @@ function StatusBadge({ status }: { status: string }) {
 
 export function OutboundQueue() {
 	const queryClient = useQueryClient();
+	const { confirm } = useConfirmationAlert();
 	const [page, setPage] = useState(1);
 	const [status, setStatus] = useState("ACTIVE");
-	const [employeeId, setEmployeeId] = useState("");
-	const [force, setForce] = useState(false);
 
 	const { data, isLoading } = useQuery(
 		orpc.ahc.outboundQueue.list.queryOptions({
@@ -65,28 +63,32 @@ export function OutboundQueue() {
 			queryKey: orpc.ahc.outboundQueue.list.key(),
 		});
 
-	const add = useMutation(orpc.ahc.outboundQueue.add.mutationOptions());
-	const pause = useMutation(orpc.ahc.outboundQueue.pause.mutationOptions());
-	const unpause = useMutation(
+	const pauseItem = useMutation(
+		orpc.ahc.outboundQueue.pause.mutationOptions(),
+	);
+	const unpauseItem = useMutation(
 		orpc.ahc.outboundQueue.unpause.mutationOptions(),
 	);
 	const remove = useMutation(orpc.ahc.outboundQueue.remove.mutationOptions());
+	const pauseConsumption = useMutation(
+		orpc.ahc.outboundQueue.pauseConsumption.mutationOptions(),
+	);
+	const unpauseConsumption = useMutation(
+		orpc.ahc.outboundQueue.unpauseConsumption.mutationOptions(),
+	);
+	const dequeueAll = useMutation(
+		orpc.ahc.outboundQueue.dequeueAll.mutationOptions(),
+	);
+	const enqueueCampaign = useMutation(
+		orpc.ahc.outboundQueue.enqueueCampaign.mutationOptions(),
+	);
 
-	const onAdd = async () => {
-		const id = employeeId.trim();
-		if (!id) {
-			toast.error("Enter an employee ID");
-			return;
-		}
-		try {
-			await add.mutateAsync({ employeeId: id, force });
-			toast.success(`Added ${id} to the outbound queue`);
-			setEmployeeId("");
-			refresh();
-		} catch (e) {
-			toast.error(e instanceof Error ? e.message : "Could not add");
-		}
-	};
+	const consumptionPaused = data?.consumptionPaused ?? false;
+	const queueBusy =
+		pauseConsumption.isPending ||
+		unpauseConsumption.isPending ||
+		dequeueAll.isPending ||
+		enqueueCampaign.isPending;
 
 	const act = async (label: string, fn: () => Promise<unknown>) => {
 		try {
@@ -100,68 +102,99 @@ export function OutboundQueue() {
 
 	return (
 		<div className="space-y-6">
-			{/* <div>
-				<h1 className="font-semibold text-2xl">Outbound Queue</h1>
-				<p className="text-foreground/60 text-sm">
-					Calls run 10:00–20:00 IST. Pause, resume, or remove items
-					anytime.
-				</p>
-			</div> */}
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<div className="flex flex-wrap items-center gap-2">
+					{consumptionPaused ? (
+						<Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300">
+							Consumption paused
+						</Badge>
+					) : (
+						<Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+							Consumption active
+						</Badge>
+					)}
+					<span className="text-foreground/60 text-xs">
+						Pause stops dialing; items stay in the queue.
+					</span>
+				</div>
 
-			{/* <Card>
-				<CardHeader>
-					<CardTitle>Add employee manually</CardTitle>
-				</CardHeader>
-				<CardContent className="flex flex-wrap items-end gap-3">
-					<div className="min-w-56 flex-1 space-y-1">
-						<label className="text-foreground/60 text-xs">
-							Employee ID
-						</label>
-						<Input
-							placeholder="e.g. 20102792"
-							value={employeeId}
-							onChange={(e) => setEmployeeId(e.target.value)}
-						/>
-					</div>
-					<label className="flex items-center gap-2 text-sm">
-						<input
-							type="checkbox"
-							checked={force}
-							onChange={(e) => setForce(e.target.checked)}
-						/>
-						Force (skip eligibility)
-					</label>
+				<div className="flex flex-wrap gap-2">
+					{consumptionPaused ? (
+						<Button
+							variant="outline"
+							disabled={queueBusy}
+							onClick={() =>
+								act("Queue consumption resumed", () =>
+									unpauseConsumption.mutateAsync({}),
+								)
+							}
+						>
+							Unpause
+						</Button>
+					) : (
+						<Button
+							variant="outline"
+							disabled={queueBusy}
+							onClick={() =>
+								act("Queue consumption paused", () =>
+									pauseConsumption.mutateAsync({}),
+								)
+							}
+						>
+							Pause
+						</Button>
+					)}
 					<Button
-						disabled={add.isPending}
-						onClick={onAdd}
+						disabled={queueBusy}
+						onClick={() =>
+							void act(
+								"Queued eligible employees for outbound calls",
+								() => enqueueCampaign.mutateAsync({}),
+							)
+						}
 					>
-						Add to queue
+						Queue
 					</Button>
-				</CardContent>
-			</Card> */}
-
-			<div className="flex flex-wrap gap-2 justify-end">
-				<Select
-					value={status}
-					onValueChange={(v) => {
-						setStatus(v);
-						setPage(1);
-					}}
-				>
-					<SelectTrigger className="w-48">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="ACTIVE">Active</SelectItem>
-						<SelectItem value="PENDING">Pending</SelectItem>
-						<SelectItem value="PAUSED">Paused</SelectItem>
-						<SelectItem value="DIALING">Dialing</SelectItem>
-						<SelectItem value="COMPLETED">Completed</SelectItem>
-						<SelectItem value="FAILED">Failed</SelectItem>
-						<SelectItem value="CANCELLED">Cancelled</SelectItem>
-						<SelectItem value="ALL">All</SelectItem>
-					</SelectContent>
-				</Select>
+					<Button
+						variant="destructive"
+						disabled={queueBusy}
+						onClick={() =>
+							confirm({
+								title: "Dequeue all active items?",
+								message: "Pending dials will be cancelled.",
+								confirmLabel: "Dequeue all",
+								destructive: true,
+								onConfirm: () =>
+									act("Dequeued all active items", () =>
+										dequeueAll.mutateAsync({}),
+									),
+							})
+						}
+					>
+						Dequeue all
+					</Button>
+					<Select
+						value={status}
+						onValueChange={(v) => {
+							setStatus(v);
+							setPage(1);
+						}}
+					>
+						<SelectTrigger className="w-48">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="ACTIVE">Active</SelectItem>
+							<SelectItem value="PENDING">Pending</SelectItem>
+							<SelectItem value="PAUSED">Paused</SelectItem>
+							<SelectItem value="DIALING">Dialing</SelectItem>
+							<SelectItem value="COMPLETED">Completed</SelectItem>
+							<SelectItem value="FAILED">Failed</SelectItem>
+							<SelectItem value="CANCELLED">Cancelled</SelectItem>
+							<SelectItem value="ALL">All</SelectItem>
+						</SelectContent>
+					</Select>
+				</div>
 			</div>
 
 			{isLoading ? (
@@ -218,10 +251,10 @@ export function OutboundQueue() {
 										<Button
 											size="sm"
 											variant="outline"
-											disabled={pause.isPending}
+											disabled={pauseItem.isPending}
 											onClick={() =>
 												act("Paused", () =>
-													pause.mutateAsync({
+													pauseItem.mutateAsync({
 														id: row.id,
 													}),
 												)
@@ -234,10 +267,10 @@ export function OutboundQueue() {
 										<Button
 											size="sm"
 											variant="outline"
-											disabled={unpause.isPending}
+											disabled={unpauseItem.isPending}
 											onClick={() =>
 												act("Resumed", () =>
-													unpause.mutateAsync({
+													unpauseItem.mutateAsync({
 														id: row.id,
 													}),
 												)

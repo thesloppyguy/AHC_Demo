@@ -341,17 +341,11 @@ export function buildAhcDataset(input: {
 		const eligibility = evaluateEligibility({
 			age: Number(r.age),
 			hireDate: r.hire_date,
-			employmentStatus: r.employment_status,
-			roleRiskCategory: r.role_risk_category,
 			lastCheckupDate,
 		});
-		if (eligibility.isEligible !== (r.is_eligible === "True")) {
-			warnings.push(
-				`${r.employee_id}: eligibility differs from source label`,
-			);
-		}
 
 		const bookingStatus = r.booking_status;
+		// Prefer live L&T eligibility rules over the legacy CSV label.
 		const isEligible = eligibility.isEligible;
 		const isBooked = isEligible && BOOKED_STATUSES.has(bookingStatus);
 		const isCompleted = isEligible && bookingStatus === "Completed";

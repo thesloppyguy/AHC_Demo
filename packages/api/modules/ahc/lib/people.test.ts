@@ -5,14 +5,10 @@ import { nearestCenters, resolveLocality } from "./geo.ts";
 import { deriveCheckupStatus } from "./status.ts";
 
 const base = {
-	isEligible: true,
-	isCompleted: false,
 	hasActiveAppointment: false,
-	lastCheckupDate: null,
+	lastCheckupDate: null as string | null,
 	age: 30,
 	hireDate: "2020-01-01",
-	employmentStatus: "Active",
-	roleRiskCategory: "Standard",
 	asOf: "2026-12-02",
 };
 
@@ -26,24 +22,31 @@ test("status: pending, scheduled, completed", () => {
 		deriveCheckupStatus({ ...base, isCompleted: true }),
 		"COMPLETED",
 	);
-});
-
-test("status: cooldown is due next year, probation is not eligible", () => {
 	assert.equal(
 		deriveCheckupStatus({
 			...base,
-			isEligible: false,
+			age: 40,
 			lastCheckupDate: "2026-06-01",
 		}),
-		"DUE_NEXT_YEAR",
+		"COMPLETED",
+	);
+});
+
+test("status: short tenure is not eligible; cooldown is completed", () => {
+	assert.equal(
+		deriveCheckupStatus({
+			...base,
+			hireDate: "2026-08-01",
+		}),
+		"NOT_ELIGIBLE",
 	);
 	assert.equal(
 		deriveCheckupStatus({
 			...base,
-			isEligible: false,
-			hireDate: "2026-08-01",
+			age: 30,
+			lastCheckupDate: "2025-06-01",
 		}),
-		"NOT_ELIGIBLE",
+		"COMPLETED",
 	);
 });
 

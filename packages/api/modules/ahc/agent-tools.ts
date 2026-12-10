@@ -39,6 +39,15 @@ function buildAdminTools() {
 			inputSchema: z.object({
 				search: z.string().optional(),
 				ic: z.string().optional(),
+				businessUnit: z.string().optional(),
+				ahcStatus: z
+					.enum([
+						"PENDING",
+						"SCHEDULED",
+						"COMPLETED",
+						"NOT_ELIGIBLE",
+					])
+					.optional(),
 				page: z.number().int().positive().optional(),
 				pageSize: z.number().int().positive().max(100).optional(),
 			}),
