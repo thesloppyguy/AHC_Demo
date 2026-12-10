@@ -12,7 +12,8 @@
 		"@types/node": "24.6.0",
 		"dotenv-cli": "^10.0.0",
 		"prisma": "6.16.2",
-		"prisma-zod-generator": "^1.25.0"
+		"prisma-zod-generator": "^1.25.0",
+		"tsx": "^4.20.6"
 	},
 	"main": "./index.ts",
 	"name": "@repo/database",
@@ -21,6 +22,8 @@
 		"push": "dotenv -e ../../.env.local -- prisma db push --skip-generate --accept-data-loss --schema=./prisma/schema.prisma",
 		"migrate": "dotenv -e ../../.env.local -- prisma migrate dev --schema=./prisma/schema.prisma",
 		"studio": "dotenv -e ../../.env.local -- prisma studio --schema=./prisma/schema.prisma",
+		"seed:lokibots": "dotenv -e ../../.env.local -- tsx scripts/seed-lokibots-employee.ts",
+		"remove:lokibots": "dotenv -e ../../.env.local -- tsx scripts/remove-lokibots-employee.ts",
 		"type-check": "tsc --noEmit"
 	},
 	"types": "./**/.tsx",
