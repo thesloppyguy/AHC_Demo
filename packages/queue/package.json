@@ -20,6 +20,7 @@
 	"scripts": {
 		"worker": "dotenv -c -e ../../.env.local -- tsx src/worker.ts",
 		"worker:dev": "dotenv -c -e ../../.env.local -- tsx watch src/worker.ts",
+		"worker:start": "tsx src/worker.ts",
 		"type-check": "tsc --noEmit"
 	}
 }

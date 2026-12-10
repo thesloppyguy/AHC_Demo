@@ -1,0 +1,50 @@
+FROM node:22-alpine AS base
+
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+
+RUN apk add --no-cache libc6-compat openssl
+RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
+
+
+FROM base AS builder
+WORKDIR /app
+
+# Copy the full monorepo so turbo can compute a pruned graph for the queue worker.
+COPY . .
+
+RUN pnpm dlx turbo@^2.8.17 prune @repo/queue --docker
+
+
+FROM base AS installer
+WORKDIR /app
+
+# Install dependencies from the pruned workspace for better layer caching.
+COPY --from=builder /app/out/json/ ./
+RUN pnpm install --frozen-lockfile
+
+# Copy full pruned source and generate Prisma client used by job handlers.
+COPY --from=builder /app/out/full/ ./
+
+# Prisma generate reads DATABASE_URL from the schema; a placeholder is enough at build time.
+ARG DATABASE_URL="postgresql://postgres:postgres@localhost:5432/postgres"
+ENV DATABASE_URL=$DATABASE_URL
+
+RUN pnpm --filter @repo/database generate
+
+
+FROM base AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+RUN apk add --no-cache libc6-compat openssl \
+	&& addgroup -S nodejs \
+	&& adduser -S worker -G nodejs
+
+COPY --from=installer --chown=worker:nodejs /app ./
+
+USER worker
+
+# Env (REDIS_URL, DATABASE_URL, LiveKit, etc.) must be supplied at runtime.
+CMD ["pnpm", "--filter", "@repo/queue", "worker:start"]
