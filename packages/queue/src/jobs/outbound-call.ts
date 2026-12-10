@@ -66,7 +66,7 @@ export async function outboundCall(job: Job<JobPayloads["outbound-call"]>) {
 		});
 
 		logger.success(
-			`[queue] outbound-call connected ${employeeId} room=${result.roomName} participant=${result.participantIdentity}`,
+			`[queue] outbound-call dispatched ${employeeId} room=${result.roomName} phone=${result.phoneE164} (agent dials)`,
 		);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);

@@ -570,16 +570,28 @@ async def entrypoint(ctx: JobContext):
             ctx.shutdown(reason=f"callee disconnected ({reason_name})")
 
     if phone_number:
+        # Sole dialer for outbound/sim calls. The queue only dispatches the
+        # agent — a second CreateSIPParticipant races the same number and
+        # often fails with SIP 480 (failed_precondition).
+        trunk_id = os.environ["TRUNK_ID"].strip().strip('"')
+        from_number = (
+            os.environ.get("LIVEKIT_OUTBOUND_FROM_NUMBER")
+            or os.environ.get("OUTBOUND_FROM_NUMBER")
+            or ""
+        ).strip().strip('"') or None
+        sip_request = api.CreateSIPParticipantRequest(
+            room_name=ctx.room.name,
+            sip_trunk_id=trunk_id,
+            sip_call_to=str(phone_number),
+            participant_identity=CALLEE_IDENTITY,
+            wait_until_answered=True,
+            # Dialtone into the room sounds like beeps under the agent audio.
+            play_dialtone=False,
+        )
+        if from_number:
+            sip_request.sip_number = from_number
         dial = asyncio.create_task(
-            ctx.api.sip.create_sip_participant(
-                api.CreateSIPParticipantRequest(
-                    room_name=ctx.room.name,
-                    sip_trunk_id=os.environ["TRUNK_ID"],
-                    sip_call_to=str(phone_number),
-                    participant_identity=CALLEE_IDENTITY,
-                    wait_until_answered=True,
-                )
-            )
+            ctx.api.sip.create_sip_participant(sip_request)
         )
 
     session = AgentSession(
@@ -698,12 +710,6 @@ async def entrypoint(ctx: JobContext):
         except Exception:
             logger.exception("failed to mark recording FAILED for %s", ctx.room.name)
 
-    background_audio = BackgroundAudioPlayer(
-        ambient_sound=AudioConfig(BuiltinAudioClip.OFFICE_AMBIENCE, volume=1.0),
-    )
-
-    await background_audio.start(room=ctx.room, agent_session=session)
-
     if dial:
         # The callee's SIP participant is in the room while it rings, and leaves
         # if the call is declined or rings out, so race the dial against that.
@@ -719,10 +725,19 @@ async def entrypoint(ctx: JobContext):
             return
         call_answered = True
         logger.info("outbound call answered phone=%s", phone_number)
+        # Ambient only after answer, and quiet enough not to mask the caller.
+        background_audio = BackgroundAudioPlayer(
+            ambient_sound=AudioConfig(BuiltinAudioClip.OFFICE_AMBIENCE, volume=0.2),
+        )
+        await background_audio.start(room=ctx.room, agent_session=session)
         await agent.greet()
     else:
         # Web / inbound session: treat the human joining as "answered" for hangup logging.
         call_answered = True
+        background_audio = BackgroundAudioPlayer(
+            ambient_sound=AudioConfig(BuiltinAudioClip.OFFICE_AMBIENCE, volume=0.2),
+        )
+        await background_audio.start(room=ctx.room, agent_session=session)
 
 
 if __name__ == "__main__":

@@ -2,15 +2,12 @@ import { createAhcCallLog } from "@repo/database";
 import {
 	AgentDispatchClient,
 	RoomServiceClient,
-	SipClient,
 } from "livekit-server-sdk";
 import {
 	livekitApiKey,
 	livekitApiSecret,
 	livekitHttpUrl,
 	outboundAgentName,
-	outboundFromNumber,
-	outboundSipTrunkId,
 } from "./outbound-config";
 
 export type OutboundDialInput = {
@@ -30,16 +27,18 @@ function clients() {
 	return {
 		rooms: new RoomServiceClient(host, key, secret),
 		agents: new AgentDispatchClient(host, key, secret),
-		sip: new SipClient(host, key, secret),
 	};
 }
 
-/** Create a room, dispatch the AHC agent, and dial the employee via SIP. */
+/**
+ * Create a room and dispatch the AHC agent.
+ * The agent dials `phone_number` from job metadata once it joins — do not
+ * CreateSIPParticipant here or the callee gets two simultaneous INVITEs
+ * (often surfacing as SIP 480 / failed_precondition).
+ */
 export async function placeOutboundCall(input: OutboundDialInput) {
-	const trunkId = outboundSipTrunkId();
 	const agentName = outboundAgentName();
-	const fromNumber = outboundFromNumber();
-	const { rooms, agents, sip } = clients();
+	const { rooms, agents } = clients();
 
 	const roomName = `ahc-outbound-${input.employeeId}-${Date.now().toString(36)}`;
 	const firstName = input.username.trim().split(/\s+/)[0] ?? input.username;
@@ -83,29 +82,10 @@ export async function placeOutboundCall(input: OutboundDialInput) {
 
 	await agents.createDispatch(roomName, agentName, { metadata });
 
-	const participant = await sip.createSipParticipant(
-		trunkId,
-		input.phoneE164,
-		roomName,
-		{
-			participantIdentity: `sip-${input.employeeId}`,
-			participantName: input.username,
-			participantMetadata: metadata,
-			fromNumber,
-			playDialtone: true,
-			waitUntilAnswered: true,
-			ringingTimeout: 60,
-			maxCallDuration: 20 * 60,
-			timeout: 90,
-		},
-	);
-
 	return {
 		roomName,
 		agentName,
 		phoneE164: input.phoneE164,
 		callLogId: callLog.id,
-		participantIdentity: participant.participantIdentity,
-		participantId: participant.participantId,
 	};
 }
