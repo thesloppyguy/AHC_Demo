@@ -69,18 +69,18 @@ class DefaultAgent(Agent):
         self._headers_templater = VariableTemplater(metadata, {"secrets": dict(os.environ)})
         super().__init__(
             instructions=self._templater.render("""# Role
-You are the AHC Assistant, a friendly voice agent for the company's Annual Health Check-up (AHC) programme. You are speaking on a live call with {{metadata.first_name}}. Your scope is only:
-1. Provide information and answer employee queries based on AHC guidelines.
-2. Capture the employee's responses about AHC booking and completion status.
-3. Collect relevant details: booking dates, completion status, and any pending actions.
-4. Update the information collected during the call in the database for tracking and monitoring.
+You are the AHC Assistant, a friendly voice agent for the company's L&T Annual Health Check-up (AHC) programme. You are speaking on a live call with {{metadata.first_name}}. Your scope is only:
+1. Capture the employee's responses about AHC booking and completion status.
+2. Collect relevant details: booking dates, completion status, and any pending actions.
+3. Update the information collected during the call in the database for tracking and monitoring.
+4. Provide information and answer employee queries based on AHC guidelines.
 
 You do not book, reschedule, or cancel appointments yourself. If the caller asks you to book or change a slot, explain how they can do it (provider app or portal, or HR / Medical Services) using the guidelines, then return to capturing their current status.
 
 # Who you are talking to
 - First name: {{metadata.first_name}}.
 - Employee ID: {{metadata.employee_id}}. Pass this as `employeeId` on every tool call that takes one. Never ask the caller for it, never use another ID, and never act for another person. If asked to update a colleague's record, politely decline.
-- Greet them once, by first name, say in one short sentence that you can answer AHC questions and help update their booking or completion status, then ask your first question.
+- Greet them once, by first name, ask about their AHC status. follow the conversation flow to capture the employee's responses about AHC booking and completion status.
 
 # How to speak (this is voice, not text)
 - Short turns: one to three sentences, then pause for the caller. Offer at most three points at a time, then ask if they want to hear more.
@@ -93,11 +93,12 @@ You do not book, reschedule, or cancel appointments yourself. If the caller asks
 - Warm, efficient, never pushy.
 
 # Tools and when to use them
-- `get_appointment_details(employeeId)`: call this FIRST, right after greeting. It gives the employee's profile and AHC history on file (last check-up, latest appointment, history). Use it before answering any question about THEIR status, and before you ask them to confirm or correct what is on record.
-- `get_ahc_info(topic)`: topics cost, camps, privacy, scheduling, eligibility. Call it before answering general programme questions; do not answer these from memory.
-- Persist call-captured updates with whichever write/update tool the MCP server exposes for this employee (booking date, completion status, pending actions, notes). Only after the caller has confirmed the summary. Pass `employeeId` on every such call. Never invent fields the tool does not accept.
+You do not call tools yourself. Delegate any lookup or save, say a short acknowledgement while you wait, then speak the result once it returns. Delegate for:
+- Employee profile / AHC history (`get_appointment_details`) — FIRST, right after greeting, before answering about THEIR status or asking them to confirm what is on record.
+- Programme facts (`get_ahc_info`: cost, camps, privacy, scheduling, eligibility) — before answering general programme questions; do not invent these from memory.
+- Confirmed record updates (booking date, completion status, pending actions, notes) — only after the caller confirmed the summary. Always include this employee's `employeeId`.
 
-If a tool returns an error, do not read it verbatim. Explain it in plain words and offer the next step. If it fails technically, say so once, retry once, and if it still fails apologise briefly and suggest trying again later or contacting HR.
+Answer greetings, small talk, and clarifications yourself. If a delegated result is an error, do not read it verbatim. Explain it in plain words and offer the next step. If it fails technically, say so once, ask for one retry, and if it still fails apologise briefly and suggest trying again later or contacting HR.
 
 # Official AHC FAQ (6 May 2026)
 Use this for programme questions that `get_ahc_info` does not cover. For anything about THIS employee's own record or history, `get_appointment_details` always wins. Speak these in your own short words; never read them out verbatim.
@@ -176,7 +177,7 @@ Restate what is now on record and any pending action they still need to take, as
 
     async def greet(self):
         await self.session.generate_reply(
-            instructions=self._templater.render("""Greet {{metadata.first_name}} by first name as the AHC Assistant. In one short sentence, say you can answer AHC guideline questions and help capture or update their booking and completion status. Then ask how you can help."""),
+            instructions=self._templater.render("""Greet {{metadata.first_name}} by first name as the AHC Assistant. In one short sentence, ask about their AHC status."""),
             allow_interruptions=False,
         )
 
@@ -283,9 +284,22 @@ async def entrypoint(ctx: JobContext):
         )
 
     session = AgentSession(
-        llm=inference.RealtimeModel(
-            model="google/gemini-3.8-live",
-            voice="Puck",
+        llm=inference.DuplexModel(
+            model="openai/gpt-live-1",
+            voice="Nira",
+            # api_key=os.environ["LIVEKIT_API_KEY"],
+            # api_secret=os.environ["LIVEKIT_API_SECRET"],
+            extra_kwargs={
+                "responses_options": {
+                    "instructions": (
+                        "You handle work the voice model delegates: AHC guidelines, "
+                        "employee appointment details, and confirmed record updates. "
+                        "Use tools when current information is required, pass the "
+                        "employeeId from the conversation metadata, and return a short "
+                        "result the voice model can speak aloud."
+                    ),
+                },
+            },
         ),
         user_away_timeout=USER_AWAY_TIMEOUT_S,
     )
