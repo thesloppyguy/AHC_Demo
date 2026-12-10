@@ -88,6 +88,10 @@ export const app = new Hono()
 	.post("/ahc/agent/update-appointment-status", (c) =>
 		handleAhcAgentApi(c.req.raw),
 	)
+	.post("/ahc/agent/update-call-recording", (c) =>
+		handleAhcAgentApi(c.req.raw),
+	)
+	.post("/ahc/agent/finalize-call-log", (c) => handleAhcAgentApi(c.req.raw))
 	// Payments webhook handler
 	.post("/webhooks/payments", (c) => paymentsWebhookHandler(c.req.raw))
 	// Health check
