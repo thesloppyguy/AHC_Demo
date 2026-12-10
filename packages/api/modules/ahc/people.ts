@@ -10,6 +10,8 @@ import { deriveCheckupStatus } from "./lib/status";
 
 const iso = (d: Date | null | undefined) =>
 	d ? d.toISOString().slice(0, 10) : null;
+const isoFull = (d: Date | null | undefined) =>
+	d ? d.toISOString() : null;
 
 function ageFromDob(dob: Date, asOf = new Date()) {
 	let age = asOf.getUTCFullYear() - dob.getUTCFullYear();
@@ -38,7 +40,24 @@ function appointmentHistory(appointments: Detail["appointments"]) {
 		comments: a.comments,
 		icCode: a.icCode,
 		jobCode: a.jobCode,
+		createdAt: isoFull(a.createdAt),
+		updatedAt: isoFull(a.updatedAt),
 	}));
+}
+
+function voiceStatusView(status: Detail["voiceStatus"]) {
+	if (!status) return null;
+	return {
+		booked: status.booked,
+		bookingDate: iso(status.bookingDate),
+		bookingProvider: status.bookingProvider,
+		completed: status.completed,
+		completionDate: iso(status.completionDate),
+		completionProvider: status.completionProvider,
+		pendingActions: status.pendingActions,
+		notes: status.notes,
+		updatedAt: status.updatedAt.toISOString(),
+	};
 }
 
 export type PersonView = ReturnType<typeof personView>;
@@ -49,11 +68,12 @@ function personView(e: Detail) {
 	const age = ageFromDob(e.dateOfBirth);
 	const hireDate = iso(e.dateOfHiring)!;
 	const lastCheckupDate = iso(latest?.ahcDoneOn);
+	const voiceStatus = voiceStatusView(e.voiceStatus);
 	const ahcStatus = deriveCheckupStatus({
 		age,
 		hireDate,
 		lastCheckupDate,
-		hasActiveAppointment: false,
+		hasActiveAppointment: voiceStatus?.booked === true,
 		asOf,
 	});
 
@@ -89,9 +109,12 @@ function personView(e: Detail) {
 					city: latest.city,
 					ahcDoneFor: latest.ahcDoneFor,
 					source: latest.source,
+					createdAt: isoFull(latest.createdAt),
+					updatedAt: isoFull(latest.updatedAt),
 				}
 			: null,
 		history: appointmentHistory(e.appointments),
+		voiceStatus,
 	};
 }
 

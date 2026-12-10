@@ -83,6 +83,7 @@ function buildServer() {
 					lastCheckupDate: p.lastCheckupDate,
 					latestAppointment: p.latestAppointment,
 					history: p.history,
+					voiceStatus: p.voiceStatus,
 				};
 			}),
 	);

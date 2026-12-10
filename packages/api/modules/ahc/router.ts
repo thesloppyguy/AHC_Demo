@@ -1,6 +1,7 @@
 import { ORPCError, type } from "@orpc/server";
 import { listAhcAuditLogs } from "@repo/database";
 import { adminProcedure, protectedProcedure } from "../../orpc/procedures";
+import { getCallLog, listCallLogs } from "./call-logs";
 import { claimsRouter } from "./claims";
 import {
 	addEmployeeToOutboundQueue,
@@ -224,6 +225,34 @@ const outboundQueueEnqueueCampaign = adminProcedure
 		enqueueOutboundQueueCampaign(context.user.email),
 	);
 
+const callLogsList = adminProcedure
+	.route({
+		method: "GET",
+		path: "/ahc/call-logs",
+		tags: ["AHC"],
+		summary: "List voice call transcripts and recordings",
+	})
+	.input(
+		type<{
+			page?: number;
+			pageSize?: number;
+			source?: "SIMULATION" | "OUTBOUND" | "WEB" | "ALL";
+			status?: "STARTED" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "ALL";
+			search?: string;
+		}>(),
+	)
+	.handler(async ({ input }) => listCallLogs(input));
+
+const callLogsGet = adminProcedure
+	.route({
+		method: "GET",
+		path: "/ahc/call-logs/detail",
+		tags: ["AHC"],
+		summary: "Call log detail with transcript and signed recording URL",
+	})
+	.input(type<{ id: string }>())
+	.handler(async ({ input }) => getCallLog(input.id));
+
 export const ahcRouter = {
 	me: {
 		get: meGet,
@@ -254,5 +283,9 @@ export const ahcRouter = {
 		unpauseConsumption: outboundQueueUnpauseConsumption,
 		dequeueAll: outboundQueueDequeueAll,
 		enqueueCampaign: outboundQueueEnqueueCampaign,
+	},
+	callLogs: {
+		list: callLogsList,
+		get: callLogsGet,
 	},
 };

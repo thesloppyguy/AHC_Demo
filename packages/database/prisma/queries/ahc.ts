@@ -38,6 +38,8 @@ const appointmentSelect = {
 	comments: true,
 	icCode: true,
 	jobCode: true,
+	createdAt: true,
+	updatedAt: true,
 } as const;
 
 /** Directory AHC status aligned with L&T eligibility rules. */
@@ -200,6 +202,18 @@ export async function listAhcEmployees({
 	return { total, rows };
 }
 
+const voiceStatusSelect = {
+	booked: true,
+	bookingDate: true,
+	bookingProvider: true,
+	completed: true,
+	completionDate: true,
+	completionProvider: true,
+	pendingActions: true,
+	notes: true,
+	updatedAt: true,
+} as const;
+
 export async function getAhcEmployeeDetail(employeeId: string) {
 	return await db.ahcEmployee.findUnique({
 		where: { employeeId },
@@ -209,6 +223,7 @@ export async function getAhcEmployeeDetail(employeeId: string) {
 				orderBy: { ahcDoneOn: "desc" },
 				select: appointmentSelect,
 			},
+			voiceStatus: { select: voiceStatusSelect },
 		},
 	});
 }
@@ -222,6 +237,7 @@ export async function getAhcEmployeeDetailByEmail(email: string) {
 				orderBy: { ahcDoneOn: "desc" },
 				select: appointmentSelect,
 			},
+			voiceStatus: { select: voiceStatusSelect },
 		},
 	});
 }

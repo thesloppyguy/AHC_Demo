@@ -98,6 +98,10 @@ export const config = {
 			pictures:
 				process.env.NEXT_PUBLIC_PICTURES_BUCKET_NAME ?? "pictures",
 			files: process.env.S3_BUCKET_NAME ?? "chro-bucket",
+			recordings:
+				process.env.S3_RECORDINGS_BUCKET_NAME ??
+				process.env.S3_BUCKET_NAME ??
+				"ahc-recordings",
 		},
 	},
 	contactForm: {

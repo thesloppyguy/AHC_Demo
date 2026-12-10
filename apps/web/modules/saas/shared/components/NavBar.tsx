@@ -7,6 +7,7 @@ import { UserMenu } from "@saas/shared/components/UserMenu";
 import { Logo } from "@shared/components/Logo";
 import {
 	BuildingIcon,
+	FileAudioIcon,
 	FlaskConicalIcon,
 	HeartPulseIcon,
 	PhoneCallIcon,
@@ -56,6 +57,12 @@ export function NavBar() {
 						isActive: pathname.startsWith(
 							"/app/ahc/outbound-queue",
 						),
+					},
+					{
+						label: "Call Logs",
+						href: "/app/ahc/call-logs",
+						icon: FileAudioIcon,
+						isActive: pathname.startsWith("/app/ahc/call-logs"),
 					},
 				]
 			: []),

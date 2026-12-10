@@ -1,3 +1,4 @@
+import { createAhcCallLog } from "@repo/database";
 import {
 	AgentDispatchClient,
 	RoomServiceClient,
@@ -19,6 +20,7 @@ export type OutboundDialInput = {
 	phoneE164: string;
 	eligibilityReason: string;
 	baseLocationDescription?: string | null;
+	queueItemId?: string | null;
 };
 
 function clients() {
@@ -42,6 +44,20 @@ export async function placeOutboundCall(input: OutboundDialInput) {
 	const roomName = `ahc-outbound-${input.employeeId}-${Date.now().toString(36)}`;
 	const firstName = input.username.trim().split(/\s+/)[0] ?? input.username;
 
+	const callLog = await createAhcCallLog({
+		roomName,
+		source: "OUTBOUND",
+		businessEmployeeId: input.employeeId,
+		employeeName: input.username,
+		phoneE164: input.phoneE164,
+		createdBy: "worker:outbound-call",
+		detail: {
+			agentName,
+			eligibilityReason: input.eligibilityReason,
+			queueItemId: input.queueItemId ?? null,
+		},
+	});
+
 	const metadata = JSON.stringify({
 		agent: "outbound",
 		employeeId: input.employeeId,
@@ -52,6 +68,9 @@ export async function placeOutboundCall(input: OutboundDialInput) {
 		phone_number: input.phoneE164,
 		address: input.baseLocationDescription ?? null,
 		eligibilityReason: input.eligibilityReason,
+		queue_item_id: input.queueItemId ?? null,
+		call_log_id: callLog.id,
+		callLogId: callLog.id,
 	});
 
 	await rooms.createRoom({
@@ -85,6 +104,7 @@ export async function placeOutboundCall(input: OutboundDialInput) {
 		roomName,
 		agentName,
 		phoneE164: input.phoneE164,
+		callLogId: callLog.id,
 		participantIdentity: participant.participantIdentity,
 		participantId: participant.participantId,
 	};

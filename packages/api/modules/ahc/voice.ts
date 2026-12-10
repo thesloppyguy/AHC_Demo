@@ -1,5 +1,5 @@
 import { ORPCError, type } from "@orpc/server";
-import { createAhcAuditLog } from "@repo/database";
+import { createAhcAuditLog, createAhcCallLog } from "@repo/database";
 import { normalizePhoneNumber, outboundAgentName } from "@repo/queue";
 import {
 	AccessToken,
@@ -41,6 +41,16 @@ export const voiceToken = protectedProcedure
 
 		const me = await getPersonByEmail(context.user.email);
 		const roomName = `ahc-helper-${context.user.id}-${Date.now().toString(36)}`;
+		const fullName = me?.fullName ?? context.user.name ?? "";
+
+		const callLog = await createAhcCallLog({
+			roomName,
+			source: "WEB",
+			businessEmployeeId: me?.employeeId ?? null,
+			employeeName: fullName || null,
+			createdBy: context.user.email,
+			detail: { agentName, userId: context.user.id },
+		});
 
 		const baseMetadata = {
 			agent: "helper",
@@ -48,8 +58,9 @@ export const voiceToken = protectedProcedure
 			email: context.user.email,
 			name: context.user.name,
 			employeeId: me?.employeeId ?? null,
+			call_log_id: callLog.id,
+			callLogId: callLog.id,
 		};
-		const fullName = me?.fullName ?? context.user.name ?? "";
 		const metadata = JSON.stringify({
 			...baseMetadata,
 			first_name: fullName.trim().split(/\s+/)[0] ?? "",
@@ -79,6 +90,7 @@ export const voiceToken = protectedProcedure
 			serverUrl: url,
 			roomName,
 			agentName,
+			callLogId: callLog.id,
 			participantToken: await at.toJwt(),
 		};
 	});
@@ -128,6 +140,16 @@ export const simulateOutboundCall = protectedProcedure
 		const roomName = `ahc-sim-${employeeId}-${Date.now().toString(36)}`;
 		const firstName = name.split(/\s+/)[0] ?? name;
 
+		const callLog = await createAhcCallLog({
+			roomName,
+			source: "SIMULATION",
+			businessEmployeeId: employeeId,
+			employeeName: name,
+			phoneE164,
+			createdBy: context.user.email,
+			detail: { agentName, eligibilityReason: "SIMULATION" },
+		});
+
 		const metadata = JSON.stringify({
 			agent: "helper",
 			employeeId,
@@ -139,6 +161,8 @@ export const simulateOutboundCall = protectedProcedure
 			address: null,
 			eligibilityReason: "SIMULATION",
 			simulatedBy: context.user.email,
+			call_log_id: callLog.id,
+			callLogId: callLog.id,
 		});
 
 		const rooms = new RoomServiceClient(host, apiKey, apiSecret);
@@ -163,6 +187,7 @@ export const simulateOutboundCall = protectedProcedure
 				agentName,
 				phoneE164,
 				name,
+				callLogId: callLog.id,
 			},
 		});
 
@@ -172,5 +197,6 @@ export const simulateOutboundCall = protectedProcedure
 			phoneE164,
 			employeeId,
 			name,
+			callLogId: callLog.id,
 		};
 	});

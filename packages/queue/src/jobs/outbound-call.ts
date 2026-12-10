@@ -57,6 +57,7 @@ export async function outboundCall(job: Job<JobPayloads["outbound-call"]>) {
 			phoneE164,
 			eligibilityReason,
 			baseLocationDescription: job.data.baseLocationDescription,
+			queueItemId,
 		});
 
 		await setAhcOutboundQueueStatus(queueItemId, "COMPLETED", {

@@ -238,9 +238,66 @@ model AhcEmployee {
 
   appointments   AhcAppointment[]
   outboundQueue  AhcOutboundQueueItem[]
+  voiceStatus    AhcVoiceStatus?
+  callLogs       AhcCallLog[]
 
   @@index([ic])
   @@map("ahc_employee")
+}
+
+/// Voice call transcript + recording metadata for outreach / simulation / web.
+/// Status: STARTED | IN_PROGRESS | COMPLETED | FAILED
+/// Source: SIMULATION | OUTBOUND | WEB
+/// Recording status: PENDING | RECORDING | READY | FAILED | SKIPPED
+model AhcCallLog {
+  id                 String       @id @default(cuid())
+  roomName           String       @unique
+  employeeId         String?
+  employee           AhcEmployee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  businessEmployeeId String?
+  employeeName       String?
+  source             String
+  phoneE164          String?
+  status             String       @default("STARTED")
+  /// Turn-by-turn transcript: [{ role, content, id?, createdAt? }, ...]
+  transcript         Json?
+  recordingKey       String?
+  recordingBucket    String?
+  egressId           String?
+  recordingStatus    String       @default("PENDING")
+  startedAt          DateTime     @default(now())
+  endedAt            DateTime?
+  durationSeconds    Int?
+  createdBy          String?
+  /// Free-form extras (eligibilityReason, agentName, session report summary, …)
+  detail             Json?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@index([businessEmployeeId, startedAt])
+  @@index([status, startedAt])
+  @@index([source, startedAt])
+  @@index([startedAt])
+  @@map("ahc_call_log")
+}
+
+/// Status captured by the voice agent during an AHC outreach call.
+model AhcVoiceStatus {
+  id                 String      @id @default(cuid())
+  employeeId         String      @unique
+  employee           AhcEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  booked             Boolean?
+  bookingDate        DateTime?   @db.Date
+  bookingProvider    String?
+  completed          Boolean?
+  completionDate     DateTime?   @db.Date
+  completionProvider String?
+  pendingActions     String?
+  notes              String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@map("ahc_voice_status")
 }
 
 model AhcAppointment {
@@ -257,6 +314,9 @@ model AhcAppointment {
   comments     String?
   icCode       String
   jobCode      String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([psno, ahcDoneOn, ahcDoneFor])
   @@index([psno])

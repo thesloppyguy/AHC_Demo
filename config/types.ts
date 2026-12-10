@@ -40,6 +40,7 @@ export type Config = {
 			fell: string;
 			pictures: string;
 			files: string;
+			recordings: string;
 		};
 	};
 	ui: {
