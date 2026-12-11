@@ -17,12 +17,12 @@ export const SCHEDULES: Schedule[] = [
 		pattern: "0 3 * * *",
 		job: "employee-sync",
 	},
-	{
-		// Weekdays 09:55 IST — fill the durable queue before the calling window.
-		id: "schedule-outbound-calls",
-		pattern: "55 9 * * 1-5",
-		job: "schedule-outbound-calls",
-	},
+	// {
+	// 	// Weekdays 09:55 IST — fill the durable queue before the calling window.
+	// 	id: "schedule-outbound-calls",
+	// 	pattern: "55 9 * * 1-5",
+	// 	job: "schedule-outbound-calls",
+	// },
 	{
 		// Every minute during calling hours — dispatcher no-ops outside 10–20 IST.
 		id: "dispatch-outbound-queue",

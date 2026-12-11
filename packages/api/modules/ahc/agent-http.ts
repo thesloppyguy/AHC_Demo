@@ -126,7 +126,7 @@ async function readJson(req: Request) {
 
 type CheckupSubject = "self" | "spouse" | "both";
 
-/** `ahcDoneFor` is free text from MyHealth ("Self", "S", "Spouse", "Both"…). */
+/** `ahcDoneFor` is free text from MyHealth ("Self", "S", "Spouse", "Both"...). */
 function checkupSubject(ahcDoneFor: string | null | undefined): CheckupSubject {
 	const v = (ahcDoneFor ?? "").trim().toLowerCase();
 	if (v.startsWith("sp")) return "spouse";
