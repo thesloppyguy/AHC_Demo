@@ -91,6 +91,7 @@ export const app = new Hono()
 	.post("/ahc/agent/submit-ahc-completion", (c) =>
 		handleAhcAgentApi(c.req.raw),
 	)
+	.post("/ahc/agent/send-info-email", (c) => handleAhcAgentApi(c.req.raw))
 	.post("/ahc/agent/update-call-recording", (c) =>
 		handleAhcAgentApi(c.req.raw),
 	)
