@@ -4,6 +4,7 @@ import {
 	finalizeAhcCallLog,
 	getAhcCallLogById,
 	getAhcCallLogByRoomName,
+	recordAhcCompletion,
 	updateAhcCallLogRecording,
 	upsertAhcVoiceStatus,
 } from "@repo/database";
@@ -53,6 +54,17 @@ const updateSchema = z.object({
 const infoEmailSchema = z.object({
 	employeeId: z.string().min(1),
 	topic: z.string().nullable().optional(),
+});
+
+const completionSchema = z.object({
+	employeeId: z.string().min(1),
+	completionDate: z
+		.string()
+		.regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
+	hospitalName: z.string().min(1),
+	city: z.string().min(1),
+	ahcDoneFor: z.enum(["Self", "Spouse", "Both"]),
+	notes: z.string().nullable().optional(),
 });
 
 const recordingUpdateSchema = z.object({
@@ -266,6 +278,57 @@ export async function handleAhcAgentApi(req: Request): Promise<Response> {
 			message: "Record updated",
 			voiceStatus: details.voiceStatus,
 			lastCheckupDate: details.lastCheckupDate,
+		});
+	}
+
+	// Temporary stand-in for the MyHealth completion push: write to ahc_appointment.
+	if (req.method === "POST" && path.endsWith("/submit-ahc-completion")) {
+		const body = await readJson(req);
+		const parsed = completionSchema.safeParse(body);
+		if (!parsed.success) {
+			return json(
+				{ error: parsed.error.issues[0]?.message ?? "Invalid body" },
+				400,
+			);
+		}
+
+		const input = parsed.data;
+		const completionDate = parseDate(input.completionDate);
+		if (!completionDate) {
+			return json({ error: "completionDate must be YYYY-MM-DD" }, 400);
+		}
+
+		const result = await recordAhcCompletion(input.employeeId, {
+			completionDate,
+			hospitalName: input.hospitalName,
+			city: input.city,
+			ahcDoneFor: input.ahcDoneFor,
+			notes: input.notes,
+		});
+
+		if (!result) {
+			return json({ error: "No AHC record for that employeeId." }, 404);
+		}
+
+		await createAhcAuditLog({
+			actor: "voice-agent",
+			action: "AHC_COMPLETION_RECORDED",
+			subject: input.employeeId,
+			detail: {
+				...input,
+				status: result.status,
+				appointmentId: result.appointmentId,
+			},
+		});
+
+		return json({
+			ok: true,
+			status: result.status,
+			message:
+				result.status === "duplicate"
+					? "Already on record"
+					: "Completion recorded",
+			appointmentId: result.appointmentId,
 		});
 	}
 
