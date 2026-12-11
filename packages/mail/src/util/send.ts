@@ -1,6 +1,7 @@
 import { config } from "@repo/config";
 import { logger } from "@repo/logs";
 import type { mailTemplates } from "../../emails";
+import type { EmailAttachment } from "../../types";
 import { send } from "../provider";
 import type { TemplateId } from "./templates";
 import { getTemplate } from "./templates";
@@ -21,6 +22,7 @@ export async function sendEmail<T extends TemplateId>(
 				subject: string;
 				text?: string;
 				html?: string;
+				attachments?: EmailAttachment[];
 		  }
 	),
 ) {
@@ -52,6 +54,7 @@ export async function sendEmail<T extends TemplateId>(
 			subject,
 			text,
 			html,
+			attachments: "templateId" in params ? undefined : params.attachments,
 		});
 		return true;
 	} catch (e) {

@@ -73,6 +73,7 @@ export const config = {
 	mails: {
 		// the from address for mails
 		from: "info@lokibots.com",
+		fromName: "Heera | L&T Annual Health Check-up",
 	},
 	// Frontend
 	ui: {

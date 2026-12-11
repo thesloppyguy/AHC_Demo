@@ -32,6 +32,8 @@ export type Config = {
 	};
 	mails: {
 		from: string;
+		/** Display name shown next to the from address. */
+		fromName: string;
 	};
 	storage: {
 		bucketNames: {

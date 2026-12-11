@@ -7,7 +7,9 @@ import {
 	updateAhcCallLogRecording,
 	upsertAhcVoiceStatus,
 } from "@repo/database";
+import { sendAhcInfoEmail } from "@repo/mail";
 import { z } from "zod";
+import { deriveCheckupStatus } from "./lib/status";
 import { getPerson } from "./people";
 
 /**
@@ -46,6 +48,11 @@ const updateSchema = z.object({
 	completionProvider: z.string().nullable().optional(),
 	pendingActions: z.string().nullable().optional(),
 	notes: z.string().nullable().optional(),
+});
+
+const infoEmailSchema = z.object({
+	employeeId: z.string().min(1),
+	topic: z.string().nullable().optional(),
 });
 
 const recordingUpdateSchema = z.object({
@@ -117,11 +124,43 @@ async function readJson(req: Request) {
 	}
 }
 
+type CheckupSubject = "self" | "spouse" | "both";
+
+/** `ahcDoneFor` is free text from MyHealth ("Self", "S", "Spouse", "Both"…). */
+function checkupSubject(ahcDoneFor: string | null | undefined): CheckupSubject {
+	const v = (ahcDoneFor ?? "").trim().toLowerCase();
+	if (v.startsWith("sp")) return "spouse";
+	if (v.startsWith("b")) return "both";
+	return "self";
+}
+
 async function getAppointmentDetails(employeeId: string) {
 	const person = await getPerson(employeeId);
 	if (!person) {
 		throw new Error("No AHC record for that employeeId.");
 	}
+
+	// Tag each entry so the agent never mistakes a spouse's check-up for the employee's.
+	const history = person.history.map((h) => ({
+		date: h.date,
+		doneFor: checkupSubject(h.ahcDoneFor),
+		hospitalName: h.hospitalName,
+		city: h.city,
+		source: h.source,
+	}));
+	const own = history.find((h) => h.doneFor !== "spouse") ?? null;
+	const spouse = history.find((h) => h.doneFor !== "self") ?? null;
+
+	// person.ahcStatus is derived from the newest entry of any kind; recompute it from
+	// the employee's own last check-up so a spouse-only record cannot hide a due AHC.
+	const ahcStatus = deriveCheckupStatus({
+		age: person.age,
+		hireDate: person.hireDate,
+		lastCheckupDate: own?.date ?? null,
+		hasActiveAppointment: person.voiceStatus?.booked === true,
+		asOf: new Date().toISOString().slice(0, 10),
+	});
+
 	return {
 		fullName: person.fullName,
 		employeeId: person.employeeId,
@@ -130,9 +169,18 @@ async function getAppointmentDetails(employeeId: string) {
 		businessUnit: person.businessUnitDescription,
 		baseLocation: person.baseLocationDescription,
 		hrmanagerName: person.hrmanagerName,
-		lastCheckupDate: person.lastCheckupDate,
-		latestAppointment: person.latestAppointment,
-		history: person.history,
+		/** The employee's OWN last check-up (null when only a spouse entry exists). */
+		lastCheckupDate: own?.date ?? null,
+		lastCheckupHospital: own?.hospitalName ?? null,
+		lastCheckupCity: own?.city ?? null,
+		/** Spouse's most recent check-up, if any. Never the employee's own. */
+		spouseLastCheckup: spouse
+			? { date: spouse.date, hospitalName: spouse.hospitalName, city: spouse.city }
+			: null,
+		/** PENDING | SCHEDULED = due this cycle; COMPLETED; NOT_ELIGIBLE. */
+		ahcStatus,
+		isDueThisCycle: ahcStatus === "PENDING" || ahcStatus === "SCHEDULED",
+		history,
 		voiceStatus: person.voiceStatus,
 	};
 }
@@ -218,8 +266,43 @@ export async function handleAhcAgentApi(req: Request): Promise<Response> {
 			message: "Record updated",
 			voiceStatus: details.voiceStatus,
 			lastCheckupDate: details.lastCheckupDate,
-			latestAppointment: details.latestAppointment,
 		});
+	}
+
+	if (req.method === "POST" && path.endsWith("/send-info-email")) {
+		const body = await readJson(req);
+		const parsed = infoEmailSchema.safeParse(body);
+		if (!parsed.success) {
+			return json(
+				{ error: parsed.error.issues[0]?.message ?? "Invalid body" },
+				400,
+			);
+		}
+		const { employeeId, topic } = parsed.data;
+
+		const person = await getPerson(employeeId);
+		if (!person) {
+			return json({ error: "No AHC record for that employeeId." }, 404);
+		}
+		const to = person.email?.trim();
+		if (!to) {
+			return json({ error: "No email address on file for this employee." }, 422);
+		}
+
+		const sent = await sendAhcInfoEmail({
+			to,
+			employeeName: person.fullName,
+		});
+		await createAhcAuditLog({
+			actor: "voice-agent",
+			action: sent ? "INFO_EMAIL_SENT" : "INFO_EMAIL_FAILED",
+			subject: employeeId,
+			detail: { topic: topic ?? null },
+		});
+		if (!sent) {
+			return json({ error: "Email provider rejected the message." }, 502);
+		}
+		return json({ ok: true });
 	}
 
 	if (req.method === "POST" && path.endsWith("/update-call-recording")) {
