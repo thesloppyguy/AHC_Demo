@@ -21,12 +21,12 @@ from livekit.agents import (
     UserStateChangedEvent,
     cli,
     function_tool,
-    inference,
     room_io,
 )
 from livekit.agents.beta.tools import EndCallTool
 from livekit.plugins import (
     ai_coustics,
+    openai,
 )
 
 logger = logging.getLogger("agent-ahc-helper")
@@ -595,21 +595,17 @@ async def entrypoint(ctx: JobContext):
         )
 
     session = AgentSession(
-        llm=inference.DuplexModel(
-            model="openai/gpt-live-1",
-            voice="Nira",
-            # api_key=os.environ["LIVEKIT_API_KEY"],
-            # api_secret=os.environ["LIVEKIT_API_SECRET"],
-            extra_kwargs={
-                "responses_options": {
-                    "instructions": (
-                        "You handle work the voice model delegates via function tools: "
-                        "get_appointment_details, get_ahc_info, and "
-                        "update_appointment_status. Use tools when current information "
-                        "is required, pass the employeeId from the conversation "
-                        "metadata, and return a short result the voice model can speak."
-                    ),
-                },
+        llm=openai.realtime.GPTLiveModel(
+            model="gpt-live-1",
+            voice="nira",
+            responses_options={
+                "instructions": (
+                    "You handle work the voice model delegates via function tools: "
+                    "get_appointment_details, get_ahc_info, and "
+                    "update_appointment_status. Use tools when current information "
+                    "is required, pass the employeeId from the conversation "
+                    "metadata, and return a short result the voice model can speak."
+                ),
             },
         ),
         user_away_timeout=USER_AWAY_TIMEOUT_S,
